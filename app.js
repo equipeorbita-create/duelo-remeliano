@@ -5,6 +5,7 @@
   /* ================= Configuração ================= */
   const MAX_DUELS = 5;
   const KEY = 'duelo-remeliano:v1';
+  const HISTORY_KEY = 'duelo-remeliano:historico';
   const PHOTO_KEY = 'duelo-remeliano:foto';
   const OFFICIAL_PHOTO = './remela.jpg';
 
@@ -47,6 +48,7 @@
   const newDuel = () => ({
     players: [{ name: '', pos: 'Ala Esquerdo' }, { name: '', pos: 'Ala Direito' }],
     judges: [newJudge(), newJudge(), newJudge()],
+    locked: false, // jogadores salvos: só mudam depois de tocar em Editar
   });
   const newState = duel => ({ date: new Date().toISOString(), duels: [duel || newDuel()], tab: 0, judge: 0 });
 
@@ -58,6 +60,7 @@
     });
     const d = newDuel();
     d.players = [{ name: 'Canelinha', pos: 'Pivô/Atacante' }, { name: 'Bigode', pos: 'Fixo/Zagueiro' }];
+    d.locked = true;
     d.judges[0] = { name: 'Tonhão', confirmed: true, pick: null, cards: [
       card([2, 1, 0, 1], [8.5, 6.5, 5, 7, 6.5], ['fominha', 'decisivo']),
       card([0, 1, 3, 1], [4.5, 6.5, 8, 7.5, 6], ['pratras']),
@@ -93,6 +96,7 @@
           c.tags = TAGS.map(t => t[0]).filter(t => Array.isArray(rc?.tags) && rc.tags.includes(t));
         });
       });
+      d.locked = typeof rd?.locked === 'boolean' ? rd.locked : d.players.every(p => p.name);
       return d;
     });
     const tab = raw.tab === 'resumo' ? 'resumo' : num(raw.tab, 0, duels.length - 1, 0);
@@ -102,6 +106,14 @@
 
   function load() {
     try { return sanitize(JSON.parse(localStorage.getItem(KEY))); } catch { return null; }
+  }
+  function loadHistory() {
+    try { return JSON.parse(localStorage.getItem(HISTORY_KEY)).map(sanitize).filter(Boolean); } catch { return []; }
+  }
+  // Só altera o histórico em memória se a gravação der certo.
+  function saveHistory(next) {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(next)); history = next; return true; }
+    catch { toast('Sem espaço para salvar neste navegador. Nada foi apagado.'); return false; }
   }
   let saveWarned = false;
   function save() {
@@ -113,6 +125,10 @@
   }
 
   let state = load() || newState(exampleDuel());
+  let history = loadHistory();
+  let openPast = null; // índice do racha antigo aberto na tela
+
+  const hasContent = racha => racha.duels.some(d => d.judges.some(j => j.confirmed) || d.players.some(p => p.name.trim()));
 
   /* ================= Regras ================= */
   // Nota em décimos (0 a 100): média dos fundamentos + bônus dos contadores.
@@ -161,9 +177,9 @@
   }
 
   // Maior nota entre os duelos finalizados. Empatou na nota? Quem venceu o duelo leva.
-  function findMvp() {
+  function findMvp(racha = state) {
     const all = [];
-    state.duels.forEach((duel, i) => {
+    racha.duels.forEach((duel, i) => {
       const r = evaluate(duel);
       if (r.status !== 'done') return;
       [0, 1].forEach(p => all.push({ name: playerName(duel, p), grade: r.averages[p], duel: i, won: r.winner === p }));
@@ -235,7 +251,7 @@
     }).join('');
     const shape = (p, color) => `<polygon points="${poly(values[p].map(v => v / 10))}" fill="${color}" fill-opacity=".22" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>`;
     const n = r.counted.length;
-    const caption = live ? 'Prévia do jurado que está avaliando' : n === 1 ? 'Notas do voto já confirmado' : `Média dos ${n} votos confirmados`;
+    const caption = live ? 'Prévia do jurado que está avaliando' : n === 1 ? 'Notas do voto já salvo' : `Média dos ${n} votos salvos`;
     return `<h2>Raio-X do duelo</h2><p class="hint">${caption}</p>
       <svg viewBox="0 0 360 292" role="img" aria-label="Radar comparando os fundamentos de ${esc(playerName(duel, 0))} e ${esc(playerName(duel, 1))}">
         ${rings}${spokes}${shape(0, '#1fe58d')}${shape(1, '#74bcff')}${labels}
@@ -263,14 +279,20 @@
   }
 
   function versus(duel, r) {
-    const side = p => `<div class="side ${cls(p)} ${r.winner === p ? 'winner' : ''}">
-        <input data-player="${p}" value="${esc(duel.players[p].name)}" placeholder="Jogador ${p ? 'B' : 'A'}" maxlength="18" autocomplete="off" enterkeyhint="done" aria-label="Nome do jogador ${p ? 'B' : 'A'}">
-        <select data-pos="${p}" aria-label="Posição do jogador ${p ? 'B' : 'A'}">${POSITIONS.map(x => `<option${x === duel.players[p].pos ? ' selected' : ''}>${x}</option>`).join('')}</select>
+    const side = p => {
+      const letter = p ? 'B' : 'A';
+      const who = duel.locked
+        ? `<p class="who">${esc(playerName(duel, p))}</p><p class="pos">${duel.players[p].pos}</p>`
+        : `<input data-player="${p}" value="${esc(duel.players[p].name)}" placeholder="Jogador ${letter}" maxlength="18" autocomplete="off" enterkeyhint="done" aria-label="Nome do jogador ${letter}">
+          <select data-pos="${p}" aria-label="Posição do jogador ${letter}">${POSITIONS.map(x => `<option${x === duel.players[p].pos ? ' selected' : ''}>${x}</option>`).join('')}</select>`;
+      return `<div class="side ${cls(p)} ${r.winner === p ? 'winner' : ''}">${who}
         <strong class="grade">${grade2(r.averages[p])}</strong><span class="hint">nota média</span>
       </div>`;
+    };
     return `<section class="versus" aria-label="Placar do duelo">${side(0)}
       <div class="vs"><b>VS</b><strong>${r.score[0]} x ${r.score[1]}</strong><span class="hint">votos</span></div>
-      ${side(1)}</section>`;
+      ${side(1)}
+      <button class="btn ${duel.locked ? 'quiet' : 'primary'} players-btn" type="button" data-act="${duel.locked ? 'edit-players' : 'save-players'}">${duel.locked ? 'Editar jogadores' : 'Salvar jogadores'}</button></section>`;
   }
 
   function judgePanel(duel, r) {
@@ -282,7 +304,7 @@
     const tabs = [0, 1, 2].map(i => {
       const locked = i === 2 && !r.needsThird;
       const needed = i === 2 && r.status === 'tie';
-      const sub = locked ? '🔒 Bloqueado' : duel.judges[i].confirmed ? '✓ Votou' : needed ? 'Liberado!' : 'Avaliando';
+      const sub = locked ? '🔒 Bloqueado' : duel.judges[i].confirmed ? '✓ Salvo' : needed ? 'Liberado!' : 'Não salvo';
       return `<button type="button" role="tab" data-act="judge" data-i="${i}" aria-selected="${i === ji}" aria-disabled="${locked}" class="${locked ? 'locked' : ''} ${needed ? 'needed' : ''}">
         <b>${i === 2 ? '3º Jurado' : `Jurado ${i + 1}`}</b><small>${sub}</small></button>`;
     }).join('');
@@ -306,8 +328,8 @@
     return `<section aria-label="Jurados">
       <div class="judge-tabs" role="tablist" id="judgeTabs">${tabs}</div>
       <div class="live"><span data-name="0">${names[0]}</span><b class="a" id="live0">${grade1(grades[0])}</b><i>x</i><b class="b" id="live1">${grade1(grades[1])}</b><span data-name="1">${names[1]}</span></div>
-      ${judge.confirmed ? `<div class="voted"><p>Voto confirmado: <b>${esc(judgeName(duel, ji))}</b></p>
-        <button class="btn" type="button" data-act="reopen">Editar notas</button></div>` : ''}
+      ${judge.confirmed ? `<div class="voted"><p>Voto salvo: <b>${esc(judgeName(duel, ji))}</b></p>
+        <button class="btn" type="button" data-act="reopen">Editar voto</button></div>` : ''}
       <fieldset ${judge.confirmed ? 'disabled' : ''}>
         <label class="field"><span>Nome do ${ji === 2 ? '3º jurado' : `jurado ${ji + 1}`}</span>
           <input data-judge-name value="${esc(judge.name)}" placeholder="Quem está avaliando?" maxlength="18" autocomplete="off" enterkeyhint="done"></label>
@@ -316,7 +338,7 @@
         <div class="group"><h3>Zoeira</h3><p class="hint">Não mexe na nota, só na reputação</p>${tags}</div>
         <div id="minerva">${minerva(duel)}</div>
       </fieldset>
-      ${judge.confirmed ? '' : `<button class="btn primary confirm" id="confirmBtn" type="button" data-act="confirm" ${canConfirm(judge) ? '' : 'disabled'}>Confirmar voto</button>`}
+      ${judge.confirmed ? '' : `<button class="btn primary confirm" id="confirmBtn" type="button" data-act="confirm" ${canConfirm(judge) ? '' : 'disabled'}>Salvar voto</button>`}
       <details><summary>Como a nota é calculada?</summary>
         <p>Média dos 5 fundamentos, mais 0,5 por gol, 0,3 por assistência e 0,2 por defesa ou desarme, menos 0,3 por erro. A nota fica sempre entre 0 e 10. Quem tem a maior nota leva o voto do jurado.</p></details>
     </section>`;
@@ -345,22 +367,53 @@
       </section>`;
   }
 
-  function summaryView() {
-    const mvp = findMvp();
-    const rows = state.duels.map((d, i) => {
-      const r = evaluate(d);
-      return `<button class="duel-row" type="button" data-act="tab" data-i="${i}">
-        <header><span>Duelo ${i + 1}</span><span class="st-${r.status}">${STATUS[r.status]}${r.status === 'done' ? `, ${r.score[0]} x ${r.score[1]}` : ''}</span></header>
-        ${[0, 1].map(p => `<div class="line ${r.winner === p ? 'win' : ''}"><span>${r.winner === p ? '🏆 ' : ''}${esc(playerName(d, p))}</span><span>${grade2(r.averages[p])}</span></div>`).join('')}
-      </button>`;
+  const mvpCard = mvp => `<section class="mvp ${mvp ? '' : 'empty'}">${mvp
+    ? `<h2>MVP da Noite</h2><strong>${mvp.names.map(esc).join(' e ')}</strong><b>${grade2(mvp.grade)}</b><p>${mvp.duels.length > 1 ? 'Duelos' : 'Duelo'} ${mvp.duels.join(' e ')}</p>`
+    : '<h2>MVP da Noite</h2><p>Aparece aqui quando o primeiro duelo for finalizado.</p>'}</section>`;
+
+  function duelRow(d, i, past) {
+    const r = evaluate(d);
+    const votes = past ? r.counted.map(j => {
+      const g = j.cards.map(c => grade1(tenths(c)));
+      return `<p class="hint">${esc(judgeName(d, d.judges.indexOf(j)))}: ${g[0]} x ${g[1]}</p>`;
+    }).join('') : '';
+    const body = `<header><span>Duelo ${i + 1}</span><span class="st-${r.status}">${STATUS[r.status]}${r.status === 'done' ? `, ${r.score[0]} x ${r.score[1]}` : ''}</span></header>
+      ${[0, 1].map(p => `<div class="line ${r.winner === p ? 'win' : ''}"><span>${r.winner === p ? '🏆 ' : ''}${esc(playerName(d, p))}</span><span>${grade2(r.averages[p])}</span></div>`).join('')}${votes}`;
+    return past ? `<div class="duel-row">${body}</div>` : `<button class="duel-row" type="button" data-act="tab" data-i="${i}">${body}</button>`;
+  }
+
+  function historyList() {
+    if (!history.length) return '<p class="hint">Quando você encerrar um racha, ele fica guardado aqui com todos os duelos e votos.</p>';
+    return history.map((h, i) => {
+      const mvp = findMvp(h);
+      const n = h.duels.length;
+      return `<button class="duel-row" type="button" data-act="open-past" data-i="${i}">
+        <header><span>${n} ${n > 1 ? 'duelos' : 'duelo'}</span><span class="st-done">Abrir</span></header>
+        <div class="line"><span>Racha de ${dateBr(h)}</span></div>
+        <p class="hint">${mvp ? `MVP: ${mvp.names.map(esc).join(' e ')} (${grade2(mvp.grade)})` : 'Sem duelo finalizado'}</p></button>`;
     }).join('');
-    return `<section class="mvp ${mvp ? '' : 'empty'}">${mvp
-      ? `<h2>MVP da Noite</h2><strong>${mvp.names.map(esc).join(' e ')}</strong><b>${grade2(mvp.grade)}</b><p>${mvp.duels.length > 1 ? 'Duelos' : 'Duelo'} ${mvp.duels.join(' e ')}</p>`
-      : '<h2>MVP da Noite</h2><p>Aparece aqui quando o primeiro duelo for finalizado.</p>'}</section>
-      <section><h2>Duelos da noite</h2>${rows}</section>
+  }
+
+  function summaryView() {
+    return `${mvpCard(findMvp())}
+      <section><h2>Duelos da noite</h2>${state.duels.map((d, i) => duelRow(d, i)).join('')}</section>
       <section class="actions">
         <button class="btn primary" type="button" data-act="copy-all">Copiar para WhatsApp</button>
-        <button class="btn quiet" type="button" data-act="reset">Limpar e iniciar novo racha</button>
+        <button class="btn" type="button" data-act="archive">Salvar racha e começar outro</button>
+        <button class="btn quiet" type="button" data-act="reset">Apagar sem salvar</button>
+      </section>
+      <section><h2>Rachas salvos</h2>${historyList()}</section>`;
+  }
+
+  function pastView() {
+    const h = history[openPast];
+    return `<section class="past-head"><button class="btn quiet" type="button" data-act="close-past">← Voltar</button><h2>Racha de ${dateBr(h)}</h2></section>
+      ${mvpCard(findMvp(h))}
+      <section><h2>Duelos</h2>${h.duels.map((d, i) => duelRow(d, i, true)).join('')}</section>
+      <section class="actions">
+        <button class="btn primary" type="button" data-act="copy-past">Copiar para WhatsApp</button>
+        <button class="btn" type="button" data-act="edit-past">Editar este racha</button>
+        <button class="btn quiet" type="button" data-act="delete-past">Excluir do histórico</button>
       </section>`;
   }
 
@@ -384,7 +437,7 @@
   }
 
   function render() {
-    $('#view').innerHTML = state.tab === 'resumo' ? summaryView() : duelView();
+    $('#view').innerHTML = state.tab !== 'resumo' ? duelView() : openPast === null ? summaryView() : pastView();
     renderTabs();
     save();
   }
@@ -403,9 +456,13 @@
   }
 
   function goTo(tab) {
+    openPast = null;
     state.tab = tab;
     state.judge = 0;
     render();
+    toTop();
+  }
+  function toTop() {
     const top = $('#banner').offsetHeight - 60;
     if (scrollY > top) scrollTo(0, top);
   }
@@ -413,7 +470,7 @@
 
   /* ================= WhatsApp ================= */
   const plain = s => s.replace(/[*_~`]/g, ''); // não deixa um nome quebrar o negrito
-  const dateBr = () => new Date(state.date).toLocaleDateString('pt-BR');
+  const dateBr = (racha = state) => new Date(racha.date).toLocaleDateString('pt-BR');
 
   function duelText(duel, i) {
     const r = evaluate(duel);
@@ -441,11 +498,11 @@
     return out.join('\n');
   }
 
-  function summaryText() {
-    const mvp = findMvp();
-    const out = ['⚽ *DUELO REMELIANO* 🐱', `*Resumo do racha* | ${dateBr()}`, ''];
+  function summaryText(racha = state) {
+    const mvp = findMvp(racha);
+    const out = ['⚽ *DUELO REMELIANO* 🐱', `*Resumo do racha* | ${dateBr(racha)}`, ''];
     if (mvp) out.push(`👑 *MVP da Noite: ${mvp.names.map(plain).join(' e ')}* (nota ${grade2(mvp.grade)})`, '');
-    state.duels.forEach((d, i) => {
+    racha.duels.forEach((d, i) => {
       const r = evaluate(d);
       const n = [0, 1].map(p => plain(playerName(d, p)));
       const g = r.averages[0] === null ? '' : ` (${grade2(r.averages[0])} x ${grade2(r.averages[1])})`;
@@ -559,9 +616,10 @@
       const judge = duel.judges[state.judge];
       if (!canConfirm(judge)) return;
       judge.confirmed = true;
+      duel.locked = true;
       const r = evaluate(duel);
       if (r.status === 'open') {
-        toast(`Voto confirmado: ${judgeName(duel, state.judge)}`);
+        toast(`Voto salvo: ${judgeName(duel, state.judge)}`);
         state.judge = duel.judges[0].confirmed ? 1 : 0;
         render();
         return showJudges();
@@ -569,6 +627,8 @@
       render();
       $('.result').scrollIntoView({ behavior: smooth(), block: 'center' });
     },
+    'save-players'() { duelNow().locked = true; render(); toast('Jogadores salvos.'); },
+    'edit-players'() { duelNow().locked = false; render(); $('[data-player="0"]').focus({ preventScroll: true }); },
     reopen() { duelNow().judges[state.judge].confirmed = false; render(); },
     'copy-duel': () => copy(duelText(duelNow(), state.tab)),
     'copy-all': () => copy(summaryText()),
@@ -579,11 +639,42 @@
         goTo(Math.min(i, state.duels.length - 1));
       });
     },
+    archive() {
+      if (!hasContent(state)) return toast('Ainda não tem nada para salvar neste racha.');
+      const open = state.duels.filter(d => evaluate(d).status !== 'done').length;
+      ask('Salvar e começar outro?', `Este racha vai para "Rachas salvos" e você começa um novo em branco.${open ? ` Atenção: ${open} ${open > 1 ? 'duelos ainda não foram finalizados' : 'duelo ainda não foi finalizado'}.` : ''}`, 'Salvar racha', () => {
+        if (!saveHistory([state, ...history])) return;
+        state = newState();
+        goTo(0);
+        toast('Racha salvo! Ele está no Resumo.');
+      });
+    },
     reset() {
-      ask('Iniciar novo racha?', 'Todos os duelos e votos deste aparelho serão apagados. Copie o resumo antes, se ainda não mandou no grupo.', 'Apagar e começar', () => {
+      ask('Apagar este racha?', 'Os duelos e votos deste racha serão apagados sem ir para o histórico. Os rachas já salvos continuam lá.', 'Apagar', () => {
         state = newState();
         goTo(0);
         toast('Racha novo, bora pro jogo!');
+      });
+    },
+    'open-past'(el) { openPast = +el.dataset.i; render(); toTop(); },
+    'close-past': () => goTo('resumo'),
+    'copy-past': () => copy(summaryText(history[openPast])),
+    'edit-past'() {
+      const keep = hasContent(state);
+      ask('Editar este racha?', `Ele volta para as abas de duelo.${keep ? ' O racha atual fica guardado em "Rachas salvos".' : ''}`, 'Editar racha', () => {
+        const picked = history[openPast];
+        const rest = history.filter(h => h !== picked);
+        const before = state;
+        state = picked;
+        // grava o racha aberto antes de tirá-lo do histórico
+        save();
+        if (!saveHistory(keep ? [before, ...rest] : rest)) { state = before; save(); return; }
+        goTo(0);
+      });
+    },
+    'delete-past'() {
+      ask('Excluir do histórico?', `O racha de ${dateBr(history[openPast])} será apagado e não dá para recuperar.`, 'Excluir racha', () => {
+        if (saveHistory(history.filter((_, i) => i !== openPast))) goTo('resumo');
       });
     },
   };
@@ -630,6 +721,7 @@
     if (e.key === 'Enter' && e.target.matches('input:not([type=range])')) e.target.blur();
   });
 
+  navigator.storage?.persist?.().catch(() => {}); // pede ao navegador para não descartar os dados
   applyPhoto();
   render();
 })();

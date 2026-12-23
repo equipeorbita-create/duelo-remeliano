@@ -4,6 +4,7 @@ App mobile-first para avaliar os duelos 1x1 do racha de society. HTML, CSS e Jav
 
 - Até 5 duelos, com 2 jurados cada. Se der empate, o 3º jurado é liberado.
 - MVP da Noite, resumo geral e texto pronto para o WhatsApp.
+- Jogadores e votos têm Salvar e Editar. Rachas encerrados vão para o histórico, no Resumo.
 - Tudo fica salvo no `localStorage` de cada aparelho. Os dados não são compartilhados entre celulares.
 
 ## Nota

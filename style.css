@@ -182,6 +182,12 @@ main > section { margin-top: 28px; }
   letter-spacing: -.02em;
   appearance: none;
 }
+/* jogadores salvos: texto travado, sem cara de campo */
+.who, .pos { display: flex; align-items: center; justify-content: center; }
+.who { min-height: 46px; border-bottom: 2px solid var(--c); font: 800 23px/1.05 var(--display); overflow-wrap: anywhere; }
+.pos { min-height: 44px; margin-top: 6px; color: var(--muted); }
+.side.winner .who { border-color: var(--gold); }
+.players-btn { grid-column: 1 / -1; }
 .grade {
   display: block;
   margin-top: 8px;
@@ -359,6 +365,7 @@ summary { min-height: 44px; padding: 11px 0; cursor: pointer; }
   background: none;
   text-align: left;
 }
+.past-head .btn { width: auto; padding: 0 8px 0 0; }
 .duel-row header { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 14px; }
 .duel-row .line { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; font: 600 22px/1.2 var(--display); }
 .duel-row .line span { min-width: 0; overflow-wrap: anywhere; }
