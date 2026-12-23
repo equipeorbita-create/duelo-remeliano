@@ -5,7 +5,13 @@ App mobile-first para avaliar os duelos 1x1 do racha de society. HTML, CSS e Jav
 - Até 5 duelos, com 2 jurados cada. Se der empate, o 3º jurado é liberado.
 - MVP da Noite, resumo geral e texto pronto para o WhatsApp.
 - Jogadores e votos têm Salvar e Editar. Rachas encerrados vão para o histórico, no Resumo.
-- Tudo fica salvo no `localStorage` de cada aparelho. Os dados não são compartilhados entre celulares.
+- Votos e rachas ficam salvos online no Firebase e aparecem ao vivo para todo mundo.
+- Qualquer um vê o placar. Só quem tem a senha do racha vota e edita.
+
+## Banco
+
+Firebase Realtime Database. As regras do projeto estão em `database.rules.json`: leitura pública, gravação só para o login dos jurados.
+Para trocar a senha do racha, use Authentication > Usuários no painel do Firebase.
 
 ## Nota
 
@@ -14,6 +20,6 @@ Os pesos ficam no início do `app.js`.
 
 ## Rodar localmente
 
-Abra o `index.html` no navegador.
+Sirva a pasta com qualquer servidor estático (ex.: `python3 -m http.server`).
 
 Fonte Saira Condensed sob licença OFL (`fonts/OFL.txt`).

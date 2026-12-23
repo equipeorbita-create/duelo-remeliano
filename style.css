@@ -127,6 +127,15 @@ h3 { font-size: 21px; }
   font-size: 14px;
 }
 
+/* ---------- Conexão ---------- */
+.status { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px var(--gutter); color: var(--muted); font-size: 14px; }
+.status button { min-height: 44px; flex: none; padding: 0 0 0 12px; border: 0; background: none; color: var(--green); font-weight: 600; }
+.dot::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--muted); }
+.dot.online::before { background: var(--green); }
+.dot.offline::before { background: var(--alert); }
+.saving main, .saving .tabbar { opacity: .6; pointer-events: none; }
+.error { min-height: 1.4em; margin: 8px 0 !important; color: var(--alert) !important; }
+
 /* ---------- Estrutura ---------- */
 main { padding: 8px var(--gutter) 0; }
 main > section { margin-top: 28px; }

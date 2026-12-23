@@ -1,0 +1,7 @@
+{
+  "rules": {
+    ".read": true,
+    "atual": { ".write": "auth != null && auth.token.email === 'jurados@duelo-remeliano.web.app'" },
+    "rachas": { ".write": "auth != null && auth.token.email === 'jurados@duelo-remeliano.web.app'" }
+  }
+}
