@@ -15,7 +15,7 @@ Para trocar a senha do racha, use Authentication > Usuários no painel do Fireba
 
 ## Nota
 
-Média dos 5 fundamentos (0 a 10) + 0,5 por gol + 0,3 por assistência + 0,2 por boa jogada − 0,3 por erro, limitada entre 0 e 10.
+Média dos 5 fundamentos (0 a 10) + 0,5 por gol + 0,3 por assistência + 0,3 por boa jogada − 0,3 por erro, limitada entre 0 e 10.
 Os pesos ficam no início do `app.js`.
 
 ## Rodar localmente
