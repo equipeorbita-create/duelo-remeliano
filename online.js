@@ -7,7 +7,7 @@ const Online = (() => {
   const API_KEY = 'AIzaSyClNoGhY9bkoKcuWpmlhRUcRXrbwF4_9jo';
   const LOGIN_URL = 'https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword';
   const REFRESH_URL = 'https://securetoken.googleapis.com/v1/token';
-  const JUDGE_EMAIL = 'jurados@duelo-remeliano.web.app';
+  const JUDGE_EMAIL = 'jurado@remela.com';
   const CACHE_KEY = 'duelo-remeliano:online';
   const AUTH_KEY = 'duelo-remeliano:jurado';
 
