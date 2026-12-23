@@ -15,7 +15,7 @@
   const COUNTERS = [
     { id: 'gols', label: 'Gols', weight: 5 },
     { id: 'assist', label: 'Assistências', weight: 3 },
-    { id: 'defesas', label: 'Defesas/Desarmes', weight: 2 },
+    { id: 'defesas', label: 'Boas Jogadas', weight: 2 }, // id antigo mantido para não perder votos já salvos
     { id: 'erros', label: 'Erros/Vacilos', weight: -3 },
   ];
   const SKILLS = [
@@ -470,7 +470,7 @@
       ${judge.confirmed ? '' : `<button class="btn primary confirm" id="confirmBtn" type="button" data-act="confirm" ${canConfirm(judge) ? '' : 'disabled'}>Salvar voto</button>
         ${savedOnline(duel, ji) ? '<button class="btn quiet" type="button" data-act="cancel-edit">Cancelar edição</button>' : ''}`}
       <details><summary>Como a nota é calculada?</summary>
-        <p>Média dos 5 fundamentos, mais 0,5 por gol, 0,3 por assistência e 0,2 por defesa ou desarme, menos 0,3 por erro. A nota fica sempre entre 0 e 10. Quem tem a maior nota leva o voto do jurado.</p></details>
+        <p>Média dos 5 fundamentos, mais 0,5 por gol, 0,3 por assistência e 0,2 por boa jogada, menos 0,3 por erro. A nota fica sempre entre 0 e 10. Quem tem a maior nota leva o voto do jurado.</p></details>
     </section>`;
   }
 
