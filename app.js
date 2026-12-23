@@ -1,0 +1,635 @@
+/* Duelo Remeliano: estado, regras e telas. JavaScript puro, sem dependências. */
+(() => {
+  'use strict';
+
+  /* ================= Configuração ================= */
+  const MAX_DUELS = 5;
+  const KEY = 'duelo-remeliano:v1';
+  const PHOTO_KEY = 'duelo-remeliano:foto';
+  const OFFICIAL_PHOTO = './remela.jpg';
+
+  const POSITIONS = ['Goleiro', 'Fixo/Zagueiro', 'Ala Esquerdo', 'Ala Direito', 'Meia/Armador', 'Pivô/Atacante'];
+
+  // peso em décimos de ponto, para a conta ser exata (sem erro de arredondamento)
+  const COUNTERS = [
+    { id: 'gols', label: 'Gols', weight: 5 },
+    { id: 'assist', label: 'Assistências', weight: 3 },
+    { id: 'defesas', label: 'Defesas/Desarmes', weight: 2 },
+    { id: 'erros', label: 'Erros/Vacilos', weight: -3 },
+  ];
+  const SKILLS = [
+    { id: 'finalizacao', label: 'Finalização' },
+    { id: 'passe', label: 'Passe' },
+    { id: 'marcacao', label: 'Marcação' },
+    { id: 'fisico', label: 'Físico/Raça' },
+    { id: 'visao', label: 'Visão de Jogo' },
+  ];
+  const TAGS = [
+    ['fominha', '🍽️', 'Fominha'],
+    ['paredao', '🧱', 'Paredão'],
+    ['cansou', '🥵', 'Cansou em 5 min'],
+    ['liso', '🧼', 'Liso'],
+    ['pratras', '↩️', 'Só toca pra trás'],
+    ['decisivo', '🎯', 'Decisivo'],
+    ['caneleiro', '🦵', 'Caneleiro'],
+    ['garcom', '🤵', 'Garçom'],
+    ['reclamao', '🗣️', 'Reclamão'],
+  ];
+  const STATUS = { open: 'Em aberto', tie: 'Empate — 3º Jurado', done: 'Finalizado' };
+
+  /* ================= Estado ================= */
+  const newCard = () => ({
+    counters: Object.fromEntries(COUNTERS.map(c => [c.id, 0])),
+    skills: Object.fromEntries(SKILLS.map(s => [s.id, 5])),
+    tags: [],
+  });
+  const newJudge = () => ({ name: '', cards: [newCard(), newCard()], confirmed: false, pick: null });
+  const newDuel = () => ({
+    players: [{ name: '', pos: 'Ala Esquerdo' }, { name: '', pos: 'Ala Direito' }],
+    judges: [newJudge(), newJudge(), newJudge()],
+  });
+  const newState = duel => ({ date: new Date().toISOString(), duels: [duel || newDuel()], tab: 0, judge: 0 });
+
+  function exampleDuel() {
+    const card = (counters, skills, tags) => ({
+      counters: Object.fromEntries(COUNTERS.map((c, i) => [c.id, counters[i]])),
+      skills: Object.fromEntries(SKILLS.map((s, i) => [s.id, skills[i]])),
+      tags,
+    });
+    const d = newDuel();
+    d.players = [{ name: 'Canelinha', pos: 'Pivô/Atacante' }, { name: 'Bigode', pos: 'Fixo/Zagueiro' }];
+    d.judges[0] = { name: 'Tonhão', confirmed: true, pick: null, cards: [
+      card([2, 1, 0, 1], [8.5, 6.5, 5, 7, 6.5], ['fominha', 'decisivo']),
+      card([0, 1, 3, 1], [4.5, 6.5, 8, 7.5, 6], ['pratras']),
+    ] };
+    d.judges[1] = { name: 'Zé do Apito', confirmed: true, pick: null, cards: [
+      card([2, 0, 0, 2], [8, 5.5, 4, 5.5, 6], ['fominha', 'cansou']),
+      card([0, 1, 4, 0], [4.5, 7, 9, 8, 6.5], ['paredao']),
+    ] };
+    return d;
+  }
+
+  // Remonta o que veio do localStorage campo a campo: dado corrompido nunca quebra a tela.
+  function sanitize(raw) {
+    if (!raw || !Array.isArray(raw.duels) || !raw.duels.length) return null;
+    const text = v => (typeof v === 'string' ? v.slice(0, 18) : '');
+    const num = (v, min, max, def) => (Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def);
+    const duels = raw.duels.slice(0, MAX_DUELS).map(rd => {
+      const d = newDuel();
+      d.players.forEach((p, i) => {
+        const rp = rd?.players?.[i];
+        p.name = text(rp?.name);
+        if (POSITIONS.includes(rp?.pos)) p.pos = rp.pos;
+      });
+      d.judges.forEach((j, i) => {
+        const rj = rd?.judges?.[i];
+        j.name = text(rj?.name);
+        j.confirmed = rj?.confirmed === true;
+        j.pick = rj?.pick === 0 || rj?.pick === 1 ? rj.pick : null;
+        j.cards.forEach((c, k) => {
+          const rc = rj?.cards?.[k];
+          COUNTERS.forEach(({ id }) => { c.counters[id] = Math.round(num(rc?.counters?.[id], 0, 99, 0)); });
+          SKILLS.forEach(({ id }) => { c.skills[id] = Math.round(num(rc?.skills?.[id], 0, 10, 5) * 2) / 2; });
+          c.tags = TAGS.map(t => t[0]).filter(t => Array.isArray(rc?.tags) && rc.tags.includes(t));
+        });
+      });
+      return d;
+    });
+    const tab = raw.tab === 'resumo' ? 'resumo' : num(raw.tab, 0, duels.length - 1, 0);
+    const date = Number.isNaN(Date.parse(raw.date)) ? new Date().toISOString() : raw.date;
+    return { date, duels, tab, judge: Math.round(num(raw.judge, 0, 2, 0)) };
+  }
+
+  function load() {
+    try { return sanitize(JSON.parse(localStorage.getItem(KEY))); } catch { return null; }
+  }
+  let saveWarned = false;
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); }
+    catch {
+      if (!saveWarned) toast('Este navegador não está salvando os dados. Copie o resultado antes de fechar.');
+      saveWarned = true;
+    }
+  }
+
+  let state = load() || newState(exampleDuel());
+
+  /* ================= Regras ================= */
+  // Nota em décimos (0 a 100): média dos fundamentos + bônus dos contadores.
+  function tenths(card) {
+    const base = SKILLS.reduce((t, s) => t + card.skills[s.id], 0) * 2;
+    const bonus = COUNTERS.reduce((t, c) => t + card.counters[c.id] * c.weight, 0);
+    return Math.min(100, Math.max(0, Math.round(base + bonus)));
+  }
+
+  // 0 = jogador A, 1 = jogador B, null = nota igual
+  function vote(judge) {
+    const [a, b] = judge.cards.map(tenths);
+    return a === b ? null : a > b ? 0 : 1;
+  }
+
+  function evaluate(duel) {
+    const [j1, j2, j3] = duel.judges;
+    const main = [j1, j2].filter(j => j.confirmed);
+    const votes = main.map(vote);
+    const sum = list => [0, 1].map(p => list.reduce((t, j) => t + tenths(j.cards[p]), 0));
+    const total = sum(main);
+
+    let needsThird = false;
+    let winner = null;
+    if (main.length === 2) {
+      const split = votes[0] !== null && votes[1] !== null && votes[0] !== votes[1];
+      needsThird = split || total[0] === total[1];
+      if (!needsThird) winner = total[0] > total[1] ? 0 : 1;
+    }
+
+    const counted = [...main];
+    if (needsThird && j3.confirmed) {
+      const v = vote(j3) ?? j3.pick;
+      if (v !== null) { winner = v; votes.push(v); counted.push(j3); }
+    }
+
+    const totals = sum(counted);
+    return {
+      status: winner !== null ? 'done' : needsThird ? 'tie' : 'open',
+      needsThird,
+      winner,
+      counted,
+      score: [0, 1].map(p => votes.filter(v => v === p).length),
+      averages: totals.map(t => (counted.length ? t / counted.length / 10 : null)),
+    };
+  }
+
+  // Maior nota entre os duelos finalizados. Empatou na nota? Quem venceu o duelo leva.
+  function findMvp() {
+    const all = [];
+    state.duels.forEach((duel, i) => {
+      const r = evaluate(duel);
+      if (r.status !== 'done') return;
+      [0, 1].forEach(p => all.push({ name: playerName(duel, p), grade: r.averages[p], duel: i, won: r.winner === p }));
+    });
+    if (!all.length) return null;
+    const best = Math.max(...all.map(x => x.grade));
+    let top = all.filter(x => Math.abs(x.grade - best) < 1e-9);
+    if (top.some(x => x.won)) top = top.filter(x => x.won);
+    return { names: [...new Set(top.map(x => x.name))], grade: best, duels: [...new Set(top.map(x => x.duel + 1))] };
+  }
+
+  /* ================= Utilidades ================= */
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const br = (n, digits) => n.toFixed(digits).replace('.', ',');
+  const grade1 = t => br(t / 10, 1);
+  const grade2 = n => (n === null ? '–' : br(n, 2));
+  const half = n => String(n).replace('.', ',');
+  const playerName = (d, p) => d.players[p].name.trim() || `Jogador ${p ? 'B' : 'A'}`;
+  const judgeName = (d, j) => d.judges[j].name.trim() || (j === 2 ? '3º Jurado' : `Jurado ${j + 1}`);
+  const cls = p => (p ? 'b' : 'a');
+  const duelNow = () => state.duels[state.tab];
+  const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+
+  let toastTimer;
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+
+  function ask(title, text, confirmLabel, onConfirm) {
+    const dlg = $('#dialog');
+    dlg.innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p>
+      <div class="actions">
+        <button class="btn primary" type="button" value="ok">${esc(confirmLabel)}</button>
+        <button class="btn quiet" type="button" value="no">Cancelar</button>
+      </div>`;
+    dlg.onclick = e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      dlg.close();
+      if (b.value === 'ok') onConfirm();
+    };
+    dlg.showModal();
+  }
+
+  /* ================= Telas ================= */
+  function radar(duel, r) {
+    const live = !r.counted.length;
+    const judges = live ? [duel.judges[state.judge]] : r.counted;
+    const values = [0, 1].map(p => SKILLS.map(s => judges.reduce((t, j) => t + j.cards[p].skills[s.id], 0) / judges.length));
+    const cx = 180, cy = 148, R = 98;
+    const pt = (i, v) => {
+      const ang = -Math.PI / 2 + (i * 2 * Math.PI) / SKILLS.length;
+      return [cx + Math.cos(ang) * R * v, cy + Math.sin(ang) * R * v];
+    };
+    const poly = vals => vals.map((v, i) => pt(i, v).map(n => n.toFixed(1)).join()).join(' ');
+    const rings = [.2, .4, .6, .8, 1].map(k => `<polygon points="${poly(SKILLS.map(() => k))}" fill="none" stroke="#2e3a34"/>`).join('');
+    const spokes = SKILLS.map((_, i) => { const [x, y] = pt(i, 1); return `<path d="M${cx} ${cy}L${x} ${y}" stroke="#2e3a34"/>`; }).join('');
+    const f = v => half(Math.round(v * 10) / 10);
+    const labels = SKILLS.map((s, i) => {
+      const [x, y] = pt(i, 1.14);
+      const anchor = Math.abs(x - cx) < 5 ? 'middle' : x > cx ? 'start' : 'end';
+      const top = i === 0 ? y - 17 : i === 2 || i === 3 ? y + 6 : y - 4;
+      return `<text x="${x}" y="${top}" text-anchor="${anchor}">${s.label}<tspan x="${x}" dy="17" class="va">${f(values[0][i])}</tspan><tspan fill="#a3b2aa"> × </tspan><tspan class="vb">${f(values[1][i])}</tspan></text>`;
+    }).join('');
+    const shape = (p, color) => `<polygon points="${poly(values[p].map(v => v / 10))}" fill="${color}" fill-opacity=".22" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>`;
+    const n = r.counted.length;
+    const caption = live ? 'Prévia do jurado que está avaliando' : n === 1 ? 'Notas do voto já confirmado' : `Média dos ${n} votos confirmados`;
+    return `<h2>Raio-X do duelo</h2><p class="hint">${caption}</p>
+      <svg viewBox="0 0 360 292" role="img" aria-label="Radar comparando os fundamentos de ${esc(playerName(duel, 0))} e ${esc(playerName(duel, 1))}">
+        ${rings}${spokes}${shape(0, '#1fe58d')}${shape(1, '#74bcff')}${labels}
+      </svg>
+      <p class="legend"><span class="a">${esc(playerName(duel, 0))}</span><span class="b">${esc(playerName(duel, 1))}</span></p>`;
+  }
+
+  function resultBox(duel, r) {
+    if (r.status === 'tie') {
+      const split = r.score[0] === 1;
+      return `<section class="result tie" role="alert">
+        <h2>${split ? 'Empate: 1 x 1!' : 'Empate na média!'}</h2>
+        <p>${split ? 'Cada jurado escolheu um jogador.' : 'Os dois jogadores ficaram com a mesma nota.'} O 3º jurado foi liberado para decidir o duelo.</p>
+        <button class="btn alert" type="button" data-act="third">Abrir voto de desempate</button>
+      </section>`;
+    }
+    if (r.status === 'done') {
+      return `<section class="result win">
+        <p>Vencedor do duelo</p>
+        <h2 data-name="${r.winner}">${esc(playerName(duel, r.winner))}</h2>
+        <p>${r.needsThird ? `Desempate: ${esc(judgeName(duel, 2))}. ` : ''}Nota ${grade2(r.averages[r.winner])}</p>
+      </section>`;
+    }
+    return '';
+  }
+
+  function versus(duel, r) {
+    const side = p => `<div class="side ${cls(p)} ${r.winner === p ? 'winner' : ''}">
+        <input data-player="${p}" value="${esc(duel.players[p].name)}" placeholder="Jogador ${p ? 'B' : 'A'}" maxlength="18" autocomplete="off" enterkeyhint="done" aria-label="Nome do jogador ${p ? 'B' : 'A'}">
+        <select data-pos="${p}" aria-label="Posição do jogador ${p ? 'B' : 'A'}">${POSITIONS.map(x => `<option${x === duel.players[p].pos ? ' selected' : ''}>${x}</option>`).join('')}</select>
+        <strong class="grade">${grade2(r.averages[p])}</strong><span class="hint">nota média</span>
+      </div>`;
+    return `<section class="versus" aria-label="Placar do duelo">${side(0)}
+      <div class="vs"><b>VS</b><strong>${r.score[0]} x ${r.score[1]}</strong><span class="hint">votos</span></div>
+      ${side(1)}</section>`;
+  }
+
+  function judgePanel(duel, r) {
+    const ji = state.judge;
+    const judge = duel.judges[ji];
+    const grades = judge.cards.map(tenths);
+    const names = [0, 1].map(p => esc(playerName(duel, p)));
+
+    const tabs = [0, 1, 2].map(i => {
+      const locked = i === 2 && !r.needsThird;
+      const needed = i === 2 && r.status === 'tie';
+      const sub = locked ? '🔒 Bloqueado' : duel.judges[i].confirmed ? '✓ Votou' : needed ? 'Liberado!' : 'Avaliando';
+      return `<button type="button" role="tab" data-act="judge" data-i="${i}" aria-selected="${i === ji}" aria-disabled="${locked}" class="${locked ? 'locked' : ''} ${needed ? 'needed' : ''}">
+        <b>${i === 2 ? '3º Jurado' : `Jurado ${i + 1}`}</b><small>${sub}</small></button>`;
+    }).join('');
+
+    const counters = COUNTERS.map(c => `<div class="count">
+        <p>${c.label} <small>(${c.weight > 0 ? '+' : '−'}${grade1(Math.abs(c.weight))})</small></p>
+        <div>${[0, 1].map(p => `<div class="stepper ${cls(p)}">
+          <button type="button" data-act="count" data-p="${p}" data-id="${c.id}" data-d="-1" aria-label="Menos ${c.label}, ${names[p]}">−</button>
+          <output id="c-${c.id}-${p}">${judge.cards[p].counters[c.id]}</output>
+          <button type="button" data-act="count" data-p="${p}" data-id="${c.id}" data-d="1" aria-label="Mais ${c.label}, ${names[p]}">+</button>
+        </div>`).join('')}</div></div>`).join('');
+
+    const skills = SKILLS.map(s => `<div class="skill"><p>${s.label}</p>${[0, 1].map(p => {
+      const v = judge.cards[p].skills[s.id];
+      return `<label class="${cls(p)}"><input type="range" min="0" max="10" step="0.5" value="${v}" style="--p:${v * 10}%" data-skill="${s.id}" data-p="${p}" aria-label="${s.label}, ${names[p]}"><output>${half(v)}</output></label>`;
+    }).join('')}</div>`).join('');
+
+    const tags = [0, 1].map(p => `<div class="tags ${cls(p)}"><p data-name="${p}">${names[p]}</p><div>${TAGS.map(([id, emoji, label]) =>
+      `<button type="button" data-act="tag" data-p="${p}" data-id="${id}" aria-pressed="${judge.cards[p].tags.includes(id)}">${emoji} ${label}</button>`).join('')}</div></div>`).join('');
+
+    return `<section aria-label="Jurados">
+      <div class="judge-tabs" role="tablist" id="judgeTabs">${tabs}</div>
+      <div class="live"><span data-name="0">${names[0]}</span><b class="a" id="live0">${grade1(grades[0])}</b><i>x</i><b class="b" id="live1">${grade1(grades[1])}</b><span data-name="1">${names[1]}</span></div>
+      ${judge.confirmed ? `<div class="voted"><p>Voto confirmado: <b>${esc(judgeName(duel, ji))}</b></p>
+        <button class="btn" type="button" data-act="reopen">Editar notas</button></div>` : ''}
+      <fieldset ${judge.confirmed ? 'disabled' : ''}>
+        <label class="field"><span>Nome do ${ji === 2 ? '3º jurado' : `jurado ${ji + 1}`}</span>
+          <input data-judge-name value="${esc(judge.name)}" placeholder="Quem está avaliando?" maxlength="18" autocomplete="off" enterkeyhint="done"></label>
+        <div class="group"><h3>Lances do jogo</h3>${counters}</div>
+        <div class="group"><h3>Fundamentos</h3><p class="hint">De 0 a 10, arraste para o lado</p>${skills}</div>
+        <div class="group"><h3>Zoeira</h3><p class="hint">Não mexe na nota, só na reputação</p>${tags}</div>
+        <div id="minerva">${minerva(duel)}</div>
+      </fieldset>
+      ${judge.confirmed ? '' : `<button class="btn primary confirm" id="confirmBtn" type="button" data-act="confirm" ${canConfirm(judge) ? '' : 'disabled'}>Confirmar voto</button>`}
+      <details><summary>Como a nota é calculada?</summary>
+        <p>Média dos 5 fundamentos, mais 0,5 por gol, 0,3 por assistência e 0,2 por defesa ou desarme, menos 0,3 por erro. A nota fica sempre entre 0 e 10. Quem tem a maior nota leva o voto do jurado.</p></details>
+    </section>`;
+  }
+
+  // O 3º jurado não pode empatar: com notas iguais, ele escolhe no dedo.
+  const mustPick = judge => state.judge === 2 && vote(judge) === null;
+  const canConfirm = judge => !mustPick(judge) || judge.pick !== null;
+  function minerva(duel) {
+    const judge = duel.judges[state.judge];
+    if (!mustPick(judge)) return '';
+    return `<div class="minerva"><h3>Notas iguais: escolha o vencedor</h3><p class="hint">O 3º jurado não pode empatar.</p>
+      <div>${[0, 1].map(p => `<button class="btn ${cls(p)}" type="button" data-act="pick" data-p="${p}" aria-pressed="${judge.pick === p}">${esc(playerName(duel, p))}</button>`).join('')}</div></div>`;
+  }
+
+  function duelView() {
+    const duel = duelNow();
+    const r = evaluate(duel);
+    if (state.judge === 2 && !r.needsThird) state.judge = 0;
+    return `${versus(duel, r)}${resultBox(duel, r)}
+      <section class="radar" id="radar">${radar(duel, r)}</section>
+      ${judgePanel(duel, r)}
+      <section class="actions">
+        <button class="btn" type="button" data-act="copy-duel">Copiar para WhatsApp</button>
+        ${state.duels.length > 1 ? `<button class="btn quiet" type="button" data-act="delete">Excluir Duelo ${state.tab + 1}</button>` : ''}
+      </section>`;
+  }
+
+  function summaryView() {
+    const mvp = findMvp();
+    const rows = state.duels.map((d, i) => {
+      const r = evaluate(d);
+      return `<button class="duel-row" type="button" data-act="tab" data-i="${i}">
+        <header><span>Duelo ${i + 1}</span><span class="st-${r.status}">${STATUS[r.status]}${r.status === 'done' ? `, ${r.score[0]} x ${r.score[1]}` : ''}</span></header>
+        ${[0, 1].map(p => `<div class="line ${r.winner === p ? 'win' : ''}"><span>${r.winner === p ? '🏆 ' : ''}${esc(playerName(d, p))}</span><span>${grade2(r.averages[p])}</span></div>`).join('')}
+      </button>`;
+    }).join('');
+    return `<section class="mvp ${mvp ? '' : 'empty'}">${mvp
+      ? `<h2>MVP da Noite</h2><strong>${mvp.names.map(esc).join(' e ')}</strong><b>${grade2(mvp.grade)}</b><p>${mvp.duels.length > 1 ? 'Duelos' : 'Duelo'} ${mvp.duels.join(' e ')}</p>`
+      : '<h2>MVP da Noite</h2><p>Aparece aqui quando o primeiro duelo for finalizado.</p>'}</section>
+      <section><h2>Duelos da noite</h2>${rows}</section>
+      <section class="actions">
+        <button class="btn primary" type="button" data-act="copy-all">Copiar para WhatsApp</button>
+        <button class="btn quiet" type="button" data-act="reset">Limpar e iniciar novo racha</button>
+      </section>`;
+  }
+
+  function renderTabs() {
+    const old = $('.tabscroll');
+    const left = old ? old.scrollLeft : 0;
+    const short = { open: 'Em aberto', tie: 'Empate: 3º jurado', done: 'Finalizado' };
+    $('#tabbar').innerHTML = `<div class="tabscroll">${state.duels.map((d, i) => {
+      const st = evaluate(d).status;
+      return `<button type="button" data-act="tab" data-i="${i}" ${state.tab === i ? 'aria-current="page"' : ''}><b>Duelo ${i + 1}</b><small class="st-${st}">${short[st]}</small></button>`;
+    }).join('')}${state.duels.length < MAX_DUELS ? '<button type="button" class="add" data-act="add"><b>+ Novo Duelo</b></button>' : ''}</div>
+      <button type="button" class="summary" data-act="tab" data-i="resumo" ${state.tab === 'resumo' ? 'aria-current="page"' : ''}><b>Resumo</b><small>Geral e MVP</small></button>`;
+    const bar = $('.tabscroll');
+    bar.scrollLeft = left;
+    const act = $('[aria-current]', bar); // mantém a aba ativa inteira à vista
+    if (act) {
+      const a = act.getBoundingClientRect(), b = bar.getBoundingClientRect();
+      if (a.right > b.right) bar.scrollLeft += a.right - b.right;
+      if (a.left < b.left) bar.scrollLeft -= b.left - a.left;
+    }
+  }
+
+  function render() {
+    $('#view').innerHTML = state.tab === 'resumo' ? summaryView() : duelView();
+    renderTabs();
+    save();
+  }
+
+  // Atualização leve durante o arraste do slider, sem recriar a tela.
+  function refreshLive() {
+    const duel = duelNow();
+    const judge = duel.judges[state.judge];
+    judge.cards.forEach((c, p) => { $(`#live${p}`).textContent = grade1(tenths(c)); });
+    const r = evaluate(duel);
+    if (!r.counted.length) $('#radar').innerHTML = radar(duel, r);
+    $('#minerva').innerHTML = minerva(duel);
+    const btn = $('#confirmBtn');
+    if (btn) btn.disabled = !canConfirm(judge);
+    save();
+  }
+
+  function goTo(tab) {
+    state.tab = tab;
+    state.judge = 0;
+    render();
+    const top = $('#banner').offsetHeight - 60;
+    if (scrollY > top) scrollTo(0, top);
+  }
+  const showJudges = () => $('#judgeTabs').scrollIntoView({ behavior: smooth(), block: 'start' });
+
+  /* ================= WhatsApp ================= */
+  const plain = s => s.replace(/[*_~`]/g, ''); // não deixa um nome quebrar o negrito
+  const dateBr = () => new Date(state.date).toLocaleDateString('pt-BR');
+
+  function duelText(duel, i) {
+    const r = evaluate(duel);
+    const n = [0, 1].map(p => plain(playerName(duel, p)));
+    const out = ['⚽ *DUELO REMELIANO* 🐱', `*Duelo ${i + 1}* | ${dateBr()}`, ''];
+    [0, 1].forEach(p => out.push(`${p ? '🔵' : '🟢'} *${n[p]}* (${duel.players[p].pos})${r.averages[p] === null ? '' : `: nota ${grade2(r.averages[p])}`}`));
+    if (r.counted.length) {
+      out.push('', '👨‍⚖️ *Votos*');
+      r.counted.forEach(j => {
+        const v = vote(j) ?? (j === duel.judges[2] ? j.pick : null);
+        const g = j.cards.map(c => grade1(tenths(c)));
+        out.push(`• ${plain(judgeName(duel, duel.judges.indexOf(j)))}: ${v === null ? 'empate' : n[v]} (${g[0]} x ${g[1]})`);
+      });
+    }
+    const tagLines = [0, 1].map(p => {
+      const ids = new Set(r.counted.flatMap(j => j.cards[p].tags));
+      const t = TAGS.filter(x => ids.has(x[0])).map(x => `${x[2]} ${x[1]}`);
+      return t.length ? `• ${n[p]}: ${t.join(', ')}` : '';
+    }).filter(Boolean);
+    if (tagLines.length) out.push('', '😂 *Zoeira*', ...tagLines);
+    out.push('');
+    if (r.status === 'done') out.push(`🏆 *Vencedor: ${n[r.winner]}* (${r.score[0]} x ${r.score[1]} nos votos)`);
+    else if (r.status === 'tie') out.push('⚠️ *EMPATE!* Falta o voto do 3º jurado.');
+    else out.push('⏳ Duelo em aberto.');
+    return out.join('\n');
+  }
+
+  function summaryText() {
+    const mvp = findMvp();
+    const out = ['⚽ *DUELO REMELIANO* 🐱', `*Resumo do racha* | ${dateBr()}`, ''];
+    if (mvp) out.push(`👑 *MVP da Noite: ${mvp.names.map(plain).join(' e ')}* (nota ${grade2(mvp.grade)})`, '');
+    state.duels.forEach((d, i) => {
+      const r = evaluate(d);
+      const n = [0, 1].map(p => plain(playerName(d, p)));
+      const g = r.averages[0] === null ? '' : ` (${grade2(r.averages[0])} x ${grade2(r.averages[1])})`;
+      out.push(`*Duelo ${i + 1}:* ${n[0]} x ${n[1]}${g}`);
+      out.push(r.status === 'done' ? `🏆 ${n[r.winner]}, ${Math.max(...r.score)} x ${Math.min(...r.score)} nos votos` : r.status === 'tie' ? '⚠️ Empate, falta o 3º jurado' : '⏳ Em aberto', '');
+    });
+    return out.join('\n').trim();
+  }
+
+  async function copy(text) {
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch { /* tenta o modo antigo */ }
+    if (!ok) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;top:0;opacity:0';
+      document.body.append(ta);
+      ta.select();
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      ta.remove();
+    }
+    if (ok) return toast('Copiado! Agora é só colar no grupo.');
+    const dlg = $('#dialog');
+    dlg.innerHTML = '<h2>Copie o texto</h2><textarea readonly></textarea><button class="btn primary" type="button">Fechar</button>';
+    $('textarea', dlg).value = text;
+    dlg.onclick = e => { if (e.target.closest('button')) dlg.close(); };
+    dlg.showModal();
+    $('textarea', dlg).select();
+  }
+
+  /* ================= Foto ================= */
+  const readPhoto = () => { try { return localStorage.getItem(PHOTO_KEY); } catch { return null; } };
+  function applyPhoto(custom = readPhoto()) {
+    const img = $('#bannerPhoto');
+    const crest = $('#crestPhoto');
+    $('#banner').classList.remove('no-photo');
+    img.onerror = () => $('#banner').classList.add('no-photo');
+    img.src = crest.src = custom || OFFICIAL_PHOTO;
+    crest.classList.toggle('official', !custom);
+  }
+
+  async function loadPhoto(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const k = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.naturalWidth * k);
+      cv.height = Math.round(img.naturalHeight * k);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      const data = cv.toDataURL('image/jpeg', .82);
+      applyPhoto(data);
+      try { localStorage.setItem(PHOTO_KEY, data); toast('Foto trocada neste aparelho.'); }
+      catch { toast('Foto trocada, mas não coube na memória. Ela some ao fechar.'); }
+    } catch { toast('Não consegui abrir essa imagem. Tente outra em JPG ou PNG.'); }
+    finally { URL.revokeObjectURL(url); }
+  }
+
+  function photoMenu() {
+    if (!readPhoto()) return $('#photoInput').click();
+    const dlg = $('#dialog');
+    dlg.innerHTML = `<h2>Foto do grupo</h2><p>A troca vale só neste aparelho.</p><div class="actions">
+      <button class="btn primary" type="button" value="new">Escolher outra foto</button>
+      <button class="btn" type="button" value="official">Voltar para a foto oficial</button>
+      <button class="btn quiet" type="button">Cancelar</button></div>`;
+    dlg.onclick = e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      dlg.close();
+      if (b.value === 'new') $('#photoInput').click();
+      if (b.value === 'official') { try { localStorage.removeItem(PHOTO_KEY); } catch { /* nada a apagar */ } applyPhoto(null); }
+    };
+    dlg.showModal();
+  }
+
+  /* ================= Eventos ================= */
+  const actions = {
+    photo: photoMenu,
+    tab: el => goTo(el.dataset.i === 'resumo' ? 'resumo' : +el.dataset.i),
+    add() {
+      if (state.duels.length >= MAX_DUELS) return;
+      state.duels.push(newDuel());
+      goTo(state.duels.length - 1);
+    },
+    judge(el) {
+      const i = +el.dataset.i;
+      if (i === 2 && !evaluate(duelNow()).needsThird) return toast('O 3º jurado só entra se os dois primeiros empatarem.');
+      state.judge = i;
+      render();
+    },
+    third() { state.judge = 2; render(); showJudges(); },
+    count(el) {
+      const { p, id, d } = el.dataset;
+      const c = duelNow().judges[state.judge].cards[p].counters;
+      c[id] = Math.min(99, Math.max(0, c[id] + +d));
+      $(`#c-${id}-${p}`).textContent = c[id];
+      refreshLive();
+    },
+    tag(el) {
+      const card = duelNow().judges[state.judge].cards[el.dataset.p];
+      const on = !card.tags.includes(el.dataset.id);
+      card.tags = on ? [...card.tags, el.dataset.id] : card.tags.filter(t => t !== el.dataset.id);
+      el.setAttribute('aria-pressed', on);
+      save();
+    },
+    pick(el) { duelNow().judges[2].pick = +el.dataset.p; refreshLive(); },
+    confirm() {
+      const duel = duelNow();
+      const judge = duel.judges[state.judge];
+      if (!canConfirm(judge)) return;
+      judge.confirmed = true;
+      const r = evaluate(duel);
+      if (r.status === 'open') {
+        toast(`Voto confirmado: ${judgeName(duel, state.judge)}`);
+        state.judge = duel.judges[0].confirmed ? 1 : 0;
+        render();
+        return showJudges();
+      }
+      render();
+      $('.result').scrollIntoView({ behavior: smooth(), block: 'center' });
+    },
+    reopen() { duelNow().judges[state.judge].confirmed = false; render(); },
+    'copy-duel': () => copy(duelText(duelNow(), state.tab)),
+    'copy-all': () => copy(summaryText()),
+    delete() {
+      const i = state.tab;
+      ask(`Excluir o Duelo ${i + 1}?`, 'As notas e os votos deste duelo serão apagados.', 'Excluir duelo', () => {
+        state.duels.splice(i, 1);
+        goTo(Math.min(i, state.duels.length - 1));
+      });
+    },
+    reset() {
+      ask('Iniciar novo racha?', 'Todos os duelos e votos deste aparelho serão apagados. Copie o resumo antes, se ainda não mandou no grupo.', 'Apagar e começar', () => {
+        state = newState();
+        goTo(0);
+        toast('Racha novo, bora pro jogo!');
+      });
+    },
+  };
+
+  document.addEventListener('click', e => {
+    const el = e.target.closest('[data-act]');
+    if (el && !el.disabled) actions[el.dataset.act](el);
+  });
+
+  document.addEventListener('input', e => {
+    const el = e.target;
+    if (el.dataset.skill) {
+      duelNow().judges[state.judge].cards[el.dataset.p].skills[el.dataset.skill] = +el.value;
+      el.style.setProperty('--p', `${el.value * 10}%`);
+      el.nextElementSibling.textContent = half(+el.value);
+      refreshLive();
+    } else if (el.dataset.player) {
+      // troca o nome só onde ele aparece, para não perder o foco nem um arraste em andamento
+      const duel = duelNow();
+      const p = +el.dataset.player;
+      duel.players[p].name = el.value;
+      document.querySelectorAll(`[data-name="${p}"]`).forEach(n => { n.textContent = playerName(duel, p); });
+      $('#radar').innerHTML = radar(duel, evaluate(duel));
+      $('#minerva').innerHTML = minerva(duel);
+      save();
+    } else if ('judgeName' in el.dataset) {
+      duelNow().judges[state.judge].name = el.value;
+      save();
+    }
+  });
+
+  document.addEventListener('change', e => {
+    const el = e.target;
+    if (el.id === 'photoInput') {
+      if (el.files[0]) loadPhoto(el.files[0]);
+      el.value = '';
+    } else if (el.dataset.pos) {
+      duelNow().players[el.dataset.pos].pos = el.value;
+      save();
+    }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.matches('input:not([type=range])')) e.target.blur();
+  });
+
+  applyPhoto();
+  render();
+})();
