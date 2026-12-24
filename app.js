@@ -1054,7 +1054,7 @@
   });
 
   document.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.matches('input:not([type=range])')) e.target.blur();
+    if (e.key === 'Enter' && e.target.matches('#view input:not([type=range])')) e.target.blur();
   });
 
   navigator.storage?.persist?.().catch(() => {}); // pede ao navegador para não descartar os dados
