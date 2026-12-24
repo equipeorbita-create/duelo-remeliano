@@ -13,6 +13,7 @@ const Sorteio = (() => {
     { id: 'rapido', label: 'Rápido', good: true },
     { id: 'dribla', label: 'Dribla bem', good: true },
     { id: 'folego', label: 'Tem fôlego', good: true },
+    { id: 'saijogando', label: 'Sai jogando atrás', good: true, weight: 2 }, // vale o dobro no desempate
     { id: 'cansa', label: 'Cansa rápido', good: false },
     { id: 'naovolta', label: 'Não volta pra marcar', good: false },
     { id: 'fominha', label: 'Fominha', good: false },
@@ -22,7 +23,7 @@ const Sorteio = (() => {
     { id: 'remela', label: 'Remela de Gato', bond: true }, // não é qualidade nem defeito: puxa para o mesmo time
   ];
 
-  const VALUE = Object.fromEntries(TRAITS.map(t => [t.id, t.bond ? 0 : t.good ? 1 : -1]));
+  const VALUE = Object.fromEntries(TRAITS.map(t => [t.id, t.bond ? 0 : (t.good ? 1 : -1) * (t.weight || 1)]));
   const stars = team => team.reduce((t, p) => t + p.stars, 0);
 
   function shuffle(list) {
@@ -50,7 +51,7 @@ const Sorteio = (() => {
     const net = teams.map(t => t.reduce((n, p) => n + p.traits.reduce((s, id) => s + VALUE[id], 0), 0));
     const perSize = net.reduce((a, b) => a + b, 0) / teams.reduce((n, t) => n + size(t), 0);
     const balance = net.reduce((t, n, i) => t + (n - perSize * size(teams[i])) ** 2, 0);
-    const repeated = TRAITS.filter(t => !t.bond).reduce((sum, { id }) => sum + teams.reduce((t, team) => t + team.filter(p => p.traits.includes(id)).length ** 2, 0), 0);
+    const repeated = TRAITS.filter(t => !t.bond).reduce((sum, { id, weight = 1 }) => sum + weight * teams.reduce((t, team) => t + team.filter(p => p.traits.includes(id)).length ** 2, 0), 0);
     return balance * 2 + repeated;
   }
 

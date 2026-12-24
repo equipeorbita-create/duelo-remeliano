@@ -780,7 +780,11 @@
   // Mostra a imagem pronta, com envio direto quando o celular permite.
   async function imageDialog(title, name, draw) {
     let blob;
-    try { blob = await new Promise((ok, no) => { draw().then(cv => cv.toBlob(x => (x ? ok(x) : no()), 'image/png')).catch(no); }); }
+    // toDataURL sai na hora; toBlob espera o navegador ficar ocioso e às vezes demora muitos segundos
+    try {
+      const raw = atob((await draw()).toDataURL('image/png').split(',')[1]);
+      blob = new Blob([Uint8Array.from(raw, ch => ch.charCodeAt(0))], { type: 'image/png' });
+    }
     catch { return toast('Não consegui montar a imagem. Copie como texto.'); }
     const file = new File([blob], `${name}.png`, { type: 'image/png' });
     const url = URL.createObjectURL(blob);
