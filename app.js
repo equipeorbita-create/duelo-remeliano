@@ -741,9 +741,191 @@
     return out.join('\n').trim();
   }
 
-  // Desenha os times numa imagem 1080 px de largura, no estilo do app.
+  /* ---------- Imagens para o WhatsApp (1080 px de largura) ---------- */
+  const INK = { bg: '#0c100e', card: '#151b18', line: '#2e3a34', text: '#f1f6f3', muted: '#a3b2aa', a: '#1fe58d', b: '#74bcff', gold: '#f5c64f', alert: '#ff8a4c', dark: '#06120c' };
+  const loadFonts = () => Promise.all(['800 60px "Saira Condensed"', '600 60px "Saira Condensed"'].map(f => document.fonts.load(f)));
+  function newCanvas(W, H) {
+    const cv = Object.assign(document.createElement('canvas'), { width: W, height: H });
+    const c = cv.getContext('2d');
+    const font = (size, weight = 800) => { c.font = `${weight} ${size}px "Saira Condensed", "Arial Narrow", sans-serif`; };
+    const fit = (text, max) => { let t = text; while (c.measureText(t).width > max && t.length > 1) t = `${t.slice(0, -2).trimEnd()}…`; return t; };
+    const box = (x, y, w, h, radii) => { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, radii); else c.rect(x, y, w, h); c.fill(); };
+    const text = (t, x, y, color, align = 'left', max = 0) => { c.fillStyle = color; c.textAlign = align; c.fillText(max ? fit(t, max) : t, x, y); c.textAlign = 'left'; };
+    c.fillStyle = INK.bg;
+    c.fillRect(0, 0, W, H);
+    return { cv, c, font, fit, box, text };
+  }
+  // Topo com a foto do grupo, título e data.
+  function photoHeader({ c, font, text }, W, HEAD, title, subtitle) {
+    const photo = $('#bannerPhoto');
+    if (photo.complete && photo.naturalWidth) {
+      const k = Math.max(W / photo.naturalWidth, HEAD / photo.naturalHeight);
+      const sw = W / k;
+      c.drawImage(photo, (photo.naturalWidth - sw) / 2, 0, sw, HEAD / k, 0, 0, W, HEAD);
+    }
+    const fade = c.createLinearGradient(0, HEAD * .5, 0, HEAD);
+    fade.addColorStop(0, '#0c100e00');
+    fade.addColorStop(.72, '#0c100ee6');
+    fade.addColorStop(1, INK.bg);
+    c.fillStyle = fade;
+    c.fillRect(0, 0, W, HEAD + 1);
+    font(96);
+    text(title, 48, HEAD - 78, INK.text);
+    font(42, 600);
+    text(subtitle, 48, HEAD - 24, INK.a);
+  }
+
+  // Mostra a imagem pronta, com envio direto quando o celular permite.
+  async function imageDialog(title, name, draw) {
+    let blob;
+    try { blob = await new Promise((ok, no) => { draw().then(cv => cv.toBlob(x => (x ? ok(x) : no()), 'image/png')).catch(no); }); }
+    catch { return toast('Não consegui montar a imagem. Copie como texto.'); }
+    const file = new File([blob], `${name}.png`, { type: 'image/png' });
+    const url = URL.createObjectURL(blob);
+    const canShare = Boolean(navigator.canShare?.({ files: [file] }));
+    const dlg = $('#dialog');
+    dlg.innerHTML = `<h2>${title}</h2><img class="preview" src="${url}" alt="${title}">
+      <div class="actions">${canShare ? '<button class="btn primary" type="button" value="share">Enviar no WhatsApp</button>' : ''}
+        <a class="btn ${canShare ? '' : 'primary'}" href="${url}" download="${file.name}">Baixar imagem</a>
+        <button class="btn quiet" type="button">Fechar</button></div>`;
+    dlg.onclick = async e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.value !== 'share') return dlg.close();
+      try { await navigator.share({ files: [file] }); dlg.close(); }
+      catch (err) { if (err.name !== 'AbortError') { dlg.close(); toast('Não abriu o compartilhamento. Baixe a imagem e envie.'); } }
+    };
+    dlg.addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 10000), { once: true });
+    dlg.showModal();
+    dlg.scrollTop = 0;
+  }
+  const fileDate = iso => new Date(iso).toLocaleDateString('pt-BR').replace(/\//g, '-');
+
+  // Resultado completo de um duelo: placar, radar e todas as notas de cada jurado.
+  async function drawDuelCanvas(duel, number, date) {
+    await loadFonts();
+    const r = evaluate(duel);
+    const judges = r.counted.map(j => ({ card: j.cards, name: judgeName(duel, duel.judges.indexOf(j)), vote: vote(j) ?? (j === duel.judges[2] ? j.pick : null) }));
+    const names = [0, 1].map(p => playerName(duel, p));
+    const ink = [INK.a, INK.b];
+    const tags = [0, 1].map(p => TAGS.filter(t => judges.some(j => j.card[p].tags.includes(t[0]))).map(t => t[2]).join(', '));
+    const W = 1080, PAD = 48, HEAD = 580, ROW = 60, LABEL = 290;
+    const rows = [
+      ...COUNTERS.map(k => ({ label: k.label, value: card => String(card.counters[k.id]) })),
+      ...SKILLS.map(k => ({ label: k.label, value: card => half(card.skills[k.id]) })),
+    ];
+    const tableH = 150 + ROW * (rows.length + 2) + 24;
+    const tagsH = tags.some(Boolean) ? 70 + tags.filter(Boolean).length * 54 : 0;
+    const H = HEAD + 338 + 124 + 500 + tableH + tagsH + 48;
+    const g = newCanvas(W, H);
+    const { cv, c, font, box, text } = g;
+    photoHeader(g, W, HEAD, `Duelo ${number}`, `Remela de Gato, ${new Date(date).toLocaleDateString('pt-BR')}`);
+
+    // placar
+    let y = HEAD + 10;
+    [0, 1].forEach(p => {
+      const x = p ? W * .77 : W * .23;
+      font(70);
+      text(names[p], x, y + 66, INK.text, 'center', 400);
+      font(34, 600);
+      text(duel.players[p].pos, x, y + 112, INK.muted, 'center');
+      font(150);
+      text(grade2(r.averages[p]), x, y + 246, r.winner === p ? INK.gold : ink[p], 'center');
+      font(32, 600);
+      text('nota média', x, y + 302, INK.muted, 'center');
+    });
+    font(64);
+    text('VS', W / 2, y + 100, INK.text, 'center');
+    font(56);
+    text(`${r.score[0]} x ${r.score[1]}`, W / 2, y + 196, INK.text, 'center');
+    font(32, 600);
+    text('votos', W / 2, y + 236, INK.muted, 'center');
+    y += 338;
+
+    c.fillStyle = r.winner === null ? INK.alert : INK.gold;
+    box(PAD, y, W - PAD * 2, 96, 22);
+    font(56);
+    text(r.winner === null ? 'Empate: falta o voto do 3º jurado' : `Vencedor: ${names[r.winner]}`, W / 2, y + 68, INK.dark, 'center', W - PAD * 2 - 40);
+    y += 124;
+
+    // radar com a média dos votos
+    const cx = W / 2, cy = y + 262, R = 165;
+    const means = [0, 1].map(p => SKILLS.map(k => judges.reduce((t, j) => t + j.card[p].skills[k.id], 0) / judges.length));
+    const pt = (i, v) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / SKILLS.length; return [cx + Math.cos(a) * R * v, cy + Math.sin(a) * R * v]; };
+    const shape = vals => { c.beginPath(); vals.forEach((v, i) => c[i ? 'lineTo' : 'moveTo'](...pt(i, v))); c.closePath(); };
+    c.lineWidth = 2;
+    c.strokeStyle = INK.line;
+    [.2, .4, .6, .8, 1].forEach(k => { shape(SKILLS.map(() => k)); c.stroke(); });
+    SKILLS.forEach((_, i) => { c.beginPath(); c.moveTo(cx, cy); c.lineTo(...pt(i, 1)); c.stroke(); });
+    [0, 1].forEach(p => {
+      shape(means[p].map(v => v / 10));
+      c.globalAlpha = .22;
+      c.fillStyle = ink[p];
+      c.fill();
+      c.globalAlpha = 1;
+      c.strokeStyle = ink[p];
+      c.lineWidth = 5;
+      c.stroke();
+    });
+    font(38, 600);
+    SKILLS.forEach((k, i) => {
+      const [x, ly] = pt(i, 1.13);
+      const align = Math.abs(x - cx) < 5 ? 'center' : x > cx ? 'left' : 'right';
+      text(k.label, x, i === 0 ? ly - 4 : i === 2 || i === 3 ? ly + 30 : ly + 8, INK.text, align);
+    });
+    y += 500;
+
+    // tabela: uma linha por critério, duas colunas (A e B) por jurado
+    c.fillStyle = INK.card;
+    box(PAD, y, W - PAD * 2, tableH, 24);
+    const colW = (W - PAD * 2 - LABEL) / judges.length;
+    const at = (j, p) => PAD + LABEL + colW * j + colW * (p ? .72 : .28);
+    judges.forEach((j, n) => {
+      const mid = PAD + LABEL + colW * (n + .5);
+      font(42);
+      text(j.name, mid, y + 62, INK.text, 'center', colW - 20);
+      font(30, 600);
+      [0, 1].forEach(p => text(names[p], at(n, p), y + 112, ink[p], 'center', colW * .42));
+      c.fillStyle = INK.line;
+      c.fillRect(PAD + LABEL + colW * n, y + 26, 2, tableH - 52);
+    });
+    font(42);
+    text('Notas', PAD + 26, y + 62, INK.text);
+    let ty = y + 134;
+    const line = (label, cell, strong) => {
+      c.fillStyle = INK.line;
+      c.fillRect(PAD + 26, ty, W - PAD * 2 - 52, 2);
+      font(strong ? 40 : 36, strong ? 800 : 600);
+      text(label, PAD + 26, ty + 42, strong ? INK.text : INK.muted, 'left', LABEL - 36);
+      judges.forEach((j, n) => cell(j, n, ty + 43));
+      ty += ROW;
+    };
+    rows.forEach(k => line(k.label, (j, n, by) => { font(40, 600); [0, 1].forEach(p => text(k.value(j.card[p]), at(n, p), by, INK.text, 'center')); }));
+    line('Nota final', (j, n, by) => { font(46); [0, 1].forEach(p => text(grade1(tenths(j.card[p])), at(n, p), by, ink[p], 'center')); }, true);
+    line('Voto', (j, n, by) => { font(40); text(j.vote === null ? 'Empate' : names[j.vote], PAD + LABEL + colW * (n + .5), by, j.vote === null ? INK.muted : INK.gold, 'center', colW - 20); }, true);
+    y += tableH;
+
+    if (tagsH) {
+      font(46);
+      text('Zoeira', PAD, y + 64, INK.text);
+      let zy = y + 118;
+      [0, 1].filter(p => tags[p]).forEach(p => {
+        font(38);
+        const who = `${names[p]}: `;
+        text(who, PAD, zy, ink[p]);
+        const w = c.measureText(who).width;
+        font(38, 600);
+        text(tags[p], PAD + w, zy, INK.muted, 'left', W - PAD * 2 - w);
+        zy += 54;
+      });
+    }
+    return cv;
+  }
+  const duelImage = (racha, i) => imageDialog(`Resultado do Duelo ${i + 1}`, `duelo-${i + 1}-${fileDate(racha.date)}`, () => drawDuelCanvas(racha.duels[i], i + 1, racha.date));
+
+  // Times do sorteio.
   async function drawTeamsCanvas(d) {
-    await Promise.all(['800 60px "Saira Condensed"', '600 60px "Saira Condensed"'].map(f => document.fonts.load(f)));
+    await loadFonts();
     const W = 1080, PAD = 48, GAP = 28, HEAD = 610, ROW = 62, BAR = 88;
     const colors = ['#1fe58d', '#74bcff', '#ffb066', '#cda2ff', '#e8eeea'];
     const colW = (W - PAD * 2 - GAP) / 2;
@@ -761,31 +943,9 @@
     });
     const relayH = queue.length ? 74 + queue.length * 52 + 20 : 0;
     const H = HEAD + relayH + rows.reduce((h, p) => h + boxH(p) + GAP, 0) + (d.keepers.length ? 84 : 0) + 40;
-    const cv = Object.assign(document.createElement('canvas'), { width: W, height: H });
-    const c = cv.getContext('2d');
-    const font = (size, weight = 800) => { c.font = `${weight} ${size}px "Saira Condensed", "Arial Narrow", sans-serif`; };
-    const fit = (text, max) => { let t = text; while (c.measureText(t).width > max && t.length > 1) t = `${t.slice(0, -2).trimEnd()}…`; return t; };
-    const box = (x, y, w, h, radii) => { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, radii); else c.rect(x, y, w, h); c.fill(); };
-    c.fillStyle = '#0c100e';
-    c.fillRect(0, 0, W, H);
-    const photo = $('#bannerPhoto');
-    if (photo.complete && photo.naturalWidth) {
-      const k = Math.max(W / photo.naturalWidth, HEAD / photo.naturalHeight);
-      const sw = W / k;
-      c.drawImage(photo, (photo.naturalWidth - sw) / 2, 0, sw, HEAD / k, 0, 0, W, HEAD);
-    }
-    const fade = c.createLinearGradient(0, HEAD * .5, 0, HEAD);
-    fade.addColorStop(0, '#0c100e00');
-    fade.addColorStop(.72, '#0c100ee6');
-    fade.addColorStop(1, '#0c100e');
-    c.fillStyle = fade;
-    c.fillRect(0, 0, W, HEAD + 1);
-    c.fillStyle = '#f1f6f3';
-    font(96);
-    c.fillText('Times do racha', PAD, HEAD - 78);
-    c.fillStyle = colors[0];
-    font(42, 600);
-    c.fillText(`Remela de Gato, ${new Date(d.date).toLocaleDateString('pt-BR')}`, PAD, HEAD - 24);
+    const g = newCanvas(W, H);
+    const { cv, c, font, fit, box } = g;
+    photoHeader(g, W, HEAD, 'Times do racha', `Remela de Gato, ${new Date(d.date).toLocaleDateString('pt-BR')}`);
     let y = HEAD + 12;
     rows.forEach((pair, n) => {
       const h = boxH(pair);
@@ -832,29 +992,9 @@
     return cv;
   }
 
-  async function teamsImage() {
+  function teamsImage() {
     const d = lastDraw();
-    let blob;
-    try { blob = await new Promise((ok, no) => { drawTeamsCanvas(d).then(cv => cv.toBlob(x => (x ? ok(x) : no()), 'image/png')).catch(no); }); }
-    catch { return toast('Não consegui montar a imagem. Use Copiar como texto.'); }
-    const file = new File([blob], `times-${new Date(d.date).toLocaleDateString('pt-BR').replace(/\//g, '-')}.png`, { type: 'image/png' });
-    const url = URL.createObjectURL(blob);
-    const canShare = Boolean(navigator.canShare?.({ files: [file] }));
-    const dlg = $('#dialog');
-    dlg.innerHTML = `<h2>Imagem dos times</h2><img class="preview" src="${url}" alt="Times sorteados">
-      <div class="actions">${canShare ? '<button class="btn primary" type="button" value="share">Enviar no WhatsApp</button>' : ''}
-        <a class="btn ${canShare ? '' : 'primary'}" href="${url}" download="${file.name}">Baixar imagem</a>
-        <button class="btn quiet" type="button">Fechar</button></div>`;
-    dlg.onclick = async e => {
-      const b = e.target.closest('button');
-      if (!b) return;
-      if (b.value !== 'share') return dlg.close();
-      try { await navigator.share({ files: [file] }); dlg.close(); }
-      catch (err) { if (err.name !== 'AbortError') { dlg.close(); toast('Não abriu o compartilhamento. Baixe a imagem e envie.'); } }
-    };
-    dlg.addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 10000), { once: true });
-    dlg.showModal();
-    dlg.scrollTop = 0;
+    return imageDialog('Times sorteados', `times-${fileDate(d.date)}`, () => drawTeamsCanvas(d));
   }
 
   function openSection(name) {
@@ -999,7 +1139,8 @@
       <section class="radar" id="radar">${radar(duel, r)}</section>
       ${judgePanel(duel, r)}
       <section class="actions">
-        <button class="btn" type="button" data-act="copy-duel">Copiar para WhatsApp</button>
+        ${r.counted.length > 1 ? '<button class="btn primary" type="button" data-act="duel-image">Imagem do resultado</button>' : ''}
+        <button class="btn" type="button" data-act="copy-duel">Copiar como texto</button>
         ${isAdmin() ? `<button class="btn" type="button" data-act="edit-duel">Editar duelo</button>
         <button class="btn quiet" type="button" data-act="delete">Excluir Duelo ${state.tab + 1}</button>` : ''}
       </section>`;
@@ -1020,7 +1161,7 @@
     }).join('') : '';
     const body = `<header><span>Duelo ${i + 1}</span><span class="st-${r.status}">${STATUS[r.status]}${r.status === 'done' ? `, ${r.score[0]} x ${r.score[1]}` : ''}</span></header>
       ${[0, 1].map(p => `<div class="line ${r.winner === p ? 'win' : ''}"><span>${r.winner === p ? '🏆 ' : ''}${esc(playerName(d, p))}</span><span>${grade2(r.averages[p])}</span></div>`).join('')}${votes}`;
-    return detailed ? `<div class="duel-row">${body}</div>` : `<button class="duel-row" type="button" data-act="tab" data-i="${i}">${body}</button>`;
+    return detailed ? `<div class="duel-row">${body}${r.counted.length > 1 ? `<button class="btn row-btn" type="button" data-act="past-image" data-i="${i}">Imagem do resultado</button>` : ''}</div>` : `<button class="duel-row" type="button" data-act="tab" data-i="${i}">${body}</button>`;
   }
 
   function historyList() {
@@ -1284,6 +1425,8 @@
       await send(drawPaths(date, teams, keepers, queue), 'Times atualizados!', () => { adjust = null; });
     },
     'teams-image': teamsImage,
+    'duel-image': () => duelImage(state, state.tab),
+    'past-image': el => duelImage(past(), +el.dataset.i),
     'copy-teams': () => copy(teamsText()),
     photo: photoMenu,
     tab: el => goTo(el.dataset.i === 'resumo' ? 'resumo' : +el.dataset.i),

@@ -366,6 +366,7 @@ summary { min-height: 44px; padding: 11px 0; cursor: pointer; }
 .duel-row .line { display: flex; justify-content: space-between; gap: 12px; margin-top: 4px; font: 600 22px/1.2 var(--display); }
 .duel-row .line span { min-width: 0; overflow-wrap: anywhere; }
 .duel-row .line.win { color: var(--gold); font-weight: 800; }
+.row-btn { min-height: 46px; margin-top: 12px; }
 .st-open { color: var(--muted); }
 .st-tie { color: var(--alert); }
 .st-done { color: var(--green); }
