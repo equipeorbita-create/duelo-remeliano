@@ -86,5 +86,12 @@ const Sorteio = (() => {
     return best.teams.map(shuffle);
   }
 
-  return { SIZE, TRAITS, draw, average, starCost, traitCost };
+  // Ordem de quem completa o time incompleto: alterna os times fechados e cada um só repete depois de todos.
+  function relay(teams) {
+    const full = shuffle(teams.filter(t => t.length === SIZE).map(shuffle));
+    if (full.length === teams.length) return [];
+    return Array.from({ length: SIZE }, (_, k) => full.map(t => t[k])).flat();
+  }
+
+  return { SIZE, TRAITS, draw, relay, average, starCost, traitCost };
 })();

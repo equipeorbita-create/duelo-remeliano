@@ -2,7 +2,7 @@
 
 App mobile-first do racha de society: sorteio de times equilibrados e duelos 1x1. HTML, CSS e JavaScript puro, sem build.
 
-- Sorteio de times de 5 na linha pela média de estrelas (1 a 5). Qualidades e defeitos só desempatam. Goleiros são fixos e não entram no sorteio.
+- Sorteio de times de 5 na linha pela média de estrelas (1 a 5). Qualidades e defeitos só desempatam. Goleiros são fixos e não entram no sorteio. Quem sobra forma o último time, que completa revezando com os outros por uma fila sorteada.
 - Troca manual de jogadores entre os times e imagem pronta para o WhatsApp.
 - Até 5 duelos, com 2 jurados cada. Se der empate, o 3º jurado é liberado.
 - MVP da Noite, resumo geral e texto pronto para o WhatsApp.

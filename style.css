@@ -399,6 +399,16 @@ summary { min-height: 44px; padding: 11px 0; cursor: pointer; }
 .team li + li { border-top: 1px solid var(--line); }
 .team li b, .player b { font: 600 20px/1.2 var(--display); overflow-wrap: anywhere; }
 .team li small, .player small { grid-column: 1 / -1; font-size: 14px; }
+.relay { margin: 22px 0; }
+.relay ol { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; margin: 8px 0 0; padding: 0; list-style: none; counter-reset: fila; }
+.relay li { --c: var(--green); min-width: 0; padding: 9px 0; border-bottom: 1px solid var(--line); counter-increment: fila; overflow-wrap: anywhere; }
+.relay li.t1 { --c: var(--blue); }
+.relay li.t2 { --c: #ffb066; }
+.relay li.t3 { --c: #cda2ff; }
+.relay li.t4 { --c: #e8eeea; }
+.relay li::before { content: counter(fila) "."; margin-right: 6px; color: var(--muted); }
+.relay li b { font-weight: 600; }
+.relay li small { color: var(--c); font-size: 13px; }
 .keepers { margin-bottom: 14px; }
 .team li .player { min-height: 0; padding: 0; border: 0; }
 .team li:has([aria-pressed=true]) { margin: 0 -14px; padding: 11px 14px; background: var(--raised); box-shadow: inset 4px 0 var(--c); }

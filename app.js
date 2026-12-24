@@ -572,12 +572,12 @@
     const teams = full
       ? list(full.teams).map(t => list(t).map(p => cleanPlayer(p?.id, p))).map(players => ({ average: Sorteio.average(players), players }))
       : list(open.teams).map(t => ({ average: Number(t?.media) || 0, players: list(t?.nomes).map(name => ({ name: String(name).slice(0, 18) })) }));
-    return { date: open.date, full: Boolean(full), teams, keepers: list(open.keepers).map(String) };
+    return { date: open.date, full: Boolean(full), teams, keepers: list(open.keepers).map(String), relay: list(open.fila).map(String) };
   }
   // O que vai para o banco: completo para o administrador, nomes e médias para o grupo.
-  function drawPaths(date, teams, keepers) {
+  function drawPaths(date, teams, keepers, relay) {
     const open = teams.map(t => ({ media: Math.round(Sorteio.average(t) * 10) / 10, nomes: t.map(p => p.name) }));
-    return { 'publico/sorteio': { date, teams: open, keepers }, 'privado/sorteio': { date, teams, keepers } };
+    return { 'publico/sorteio': { date, teams: open, keepers, fila: relay }, 'privado/sorteio': { date, teams, keepers } };
   }
 
   // Ajuste manual: toca em dois jogadores de times diferentes e eles trocam de lugar.
@@ -593,7 +593,7 @@
   function teamCard({ average, players }, i, moving) {
     const missing = Sorteio.SIZE - players.length;
     return `<article class="team t${i % 5}"><header><h3>Time ${i + 1}</h3><span>Média ${br(average, 1)} ★</span></header>
-      ${missing > 0 ? `<p class="hint">Faltam ${missing}: completa com jogadores do time que perder.</p>` : ''}
+      ${missing > 0 ? `<p class="hint">${missing > 1 ? `Faltam ${missing}` : 'Falta 1'}: completa revezando com jogadores dos outros times.</p>` : ''}
       <ul>${players.map((p, k) => {
         const body = `<b>${esc(p.name)}</b>${p.stars ? `${starsHtml(p.stars)}<small>${traitsHtml(p)}</small>` : ''}`;
         const on = moving && adjust.picked?.[0] === i && adjust.picked[1] === k;
@@ -601,12 +601,22 @@
       }).join('')}</ul></article>`;
   }
 
+  function relayBox({ teams, relay }) {
+    if (!relay.length) return '';
+    const last = teams.length;
+    const missing = Sorteio.SIZE - teams[last - 1].players.length;
+    const team = name => teams.findIndex(t => t.players.some(p => p.name === name));
+    return `<div class="relay"><h3>Revezamento do Time ${last}</h3>
+      <p class="hint">${missing > 1 ? `Chame os ${missing} primeiros da fila que não estejam` : 'Chame o primeiro da fila que não esteja'} no time adversário. Quem completou vai para o fim da fila.</p>
+      <ol>${relay.map(n => `<li class="t${team(n) % 5}"><b>${esc(n)}</b> <small>Time ${team(n) + 1}</small></li>`).join('')}</ol></div>`;
+  }
+
   // O que dá para sortear com quem está marcado.
   function drawStatus(line) {
     const n = line.length, size = Sorteio.SIZE;
     if (n < size * 2) return `${n} na linha. Marque mais ${size * 2 - n} para fechar 2 times de 5.`;
     const rest = n % size;
-    return `${n} na linha: ${Math.floor(n / size)} times completos${rest ? ` e 1 time com ${rest}` : ''}.`;
+    return `${n} na linha: ${Math.floor(n / size)} times completos${rest ? `, e ${rest > 1 ? `os ${rest} que sobram formam` : 'quem sobra forma'} o Time ${Math.floor(n / size) + 1}, que reveza com os outros` : ''}.`;
   }
 
   function drawView() {
@@ -627,6 +637,7 @@
     const result = draw ? `<section id="teams"><h2>Times sorteados</h2>
         <p class="hint">${new Date(draw.date).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</p>
         <div class="teams">${draw.teams.map((t, i) => teamCard(t, i)).join('')}</div>
+        ${relayBox(draw)}
         ${draw.keepers.length ? `<p class="keepers"><b>${draw.keepers.length > 1 ? 'Goleiros fixos' : 'Goleiro fixo'}:</b> ${draw.keepers.map(esc).join(' e ')}</p>` : ''}
         <div class="actions"><button class="btn primary" type="button" data-act="teams-image">Imagem para o WhatsApp</button>
         <button class="btn" type="button" data-act="copy-teams">Copiar como texto</button>
@@ -722,9 +733,10 @@
     d.teams.forEach((t, i) => {
       const missing = Sorteio.SIZE - t.players.length;
       out.push(`${['🟢', '🔵', '🟠', '🟣', '⚪'][i % 5]} *Time ${i + 1}* (média ${br(t.average, 1)} ⭐)`, ...t.players.map(p => `• ${plain(p.name)}`));
-      if (missing > 0) out.push(`_Faltam ${missing}, completa com quem perder_`);
+      if (missing > 0) out.push(`_${missing > 1 ? `Faltam ${missing}` : 'Falta 1'}, reveza com os outros times_`);
       out.push('');
     });
+    if (d.relay.length) out.push(`🔄 *Fila para completar o Time ${d.teams.length}:*`, d.relay.map((n, i) => `${i + 1}. ${plain(n)}`).join('\n'), '');
     if (d.keepers.length) out.push(`🧤 *${d.keepers.length > 1 ? 'Goleiros' : 'Goleiro'}:* ${d.keepers.map(plain).join(' e ')}`);
     return out.join('\n').trim();
   }
@@ -739,7 +751,16 @@
     for (let i = 0; i < d.teams.length; i += 2) rows.push(d.teams.slice(i, i + 2));
     const lines = t => t.players.length + (t.players.length < Sorteio.SIZE ? 1 : 0);
     const boxH = pair => BAR + 28 + Math.max(...pair.map(lines)) * ROW + 12;
-    const H = HEAD + rows.reduce((h, p) => h + boxH(p) + GAP, 0) + (d.keepers.length ? 84 : 0) + 40;
+    const measure = document.createElement('canvas').getContext('2d');
+    measure.font = '600 38px "Saira Condensed", "Arial Narrow", sans-serif';
+    const queue = []; // fila do revezamento, quebrada em linhas
+    d.relay.forEach((n, i) => {
+      const item = `${i + 1}. ${n}`;
+      const line = queue.length ? `${queue[queue.length - 1]}   ${item}` : '';
+      if (line && measure.measureText(line).width <= W - PAD * 2) queue[queue.length - 1] = line; else queue.push(item);
+    });
+    const relayH = queue.length ? 74 + queue.length * 52 + 20 : 0;
+    const H = HEAD + relayH + rows.reduce((h, p) => h + boxH(p) + GAP, 0) + (d.keepers.length ? 84 : 0) + 40;
     const cv = Object.assign(document.createElement('canvas'), { width: W, height: H });
     const c = cv.getContext('2d');
     const font = (size, weight = 800) => { c.font = `${weight} ${size}px "Saira Condensed", "Arial Narrow", sans-serif`; };
@@ -789,11 +810,20 @@
         if (t.players.length < Sorteio.SIZE) {
           c.fillStyle = '#a3b2aa';
           font(36, 600);
-          c.fillText(`Faltam ${Sorteio.SIZE - t.players.length}, completa com quem perder`, x + 26, y + BAR + 28 + ROW * t.players.length + 42);
+          c.fillText(fit(`${Sorteio.SIZE - t.players.length > 1 ? `Faltam ${Sorteio.SIZE - t.players.length}` : 'Falta 1'}, reveza com os outros`, w - 52), x + 26, y + BAR + 28 + ROW * t.players.length + 42);
         }
       });
       y += h + GAP;
     });
+    if (queue.length) {
+      c.fillStyle = '#f1f6f3';
+      font(46);
+      c.fillText(`Fila para completar o Time ${d.teams.length}`, PAD, y + 46);
+      c.fillStyle = '#a3b2aa';
+      font(38, 600);
+      queue.forEach((line, i) => c.fillText(line, PAD, y + 74 + 52 * i + 36));
+      y += relayH;
+    }
     if (d.keepers.length) {
       c.fillStyle = '#f5c64f';
       font(46);
@@ -1223,7 +1253,7 @@
       if (!teams) return;
       const keepers = here.filter(p => p.keeper).map(p => p.name);
       const date = new Date().toISOString();
-      if (await send(drawPaths(date, teams, keepers), 'Times sorteados!')) $('#teams').scrollIntoView({ behavior: smooth(), block: 'start' });
+      if (await send(drawPaths(date, teams, keepers, Sorteio.relay(teams).map(p => p.name)), 'Times sorteados!')) $('#teams').scrollIntoView({ behavior: smooth(), block: 'start' });
     },
     'swap-start'() {
       const d = lastDraw();
@@ -1246,7 +1276,12 @@
     'swap-cancel'() { adjust = null; render(); },
     async 'swap-save'() {
       const { date, teams } = adjust;
-      await send(drawPaths(date, teams, lastDraw().keepers), 'Times atualizados!', () => { adjust = null; });
+      const { keepers, relay } = lastDraw();
+      // quem saiu dos times fechados dá a vez, na mesma posição da fila, a quem entrou
+      const inFull = teams.filter(t => t.length === Sorteio.SIZE).flat().map(p => p.name);
+      const entered = inFull.filter(n => !relay.includes(n));
+      const queue = relay.map(n => (inFull.includes(n) ? n : entered.shift())).filter(Boolean);
+      await send(drawPaths(date, teams, keepers, queue), 'Times atualizados!', () => { adjust = null; });
     },
     'teams-image': teamsImage,
     'copy-teams': () => copy(teamsText()),
