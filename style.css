@@ -202,9 +202,9 @@ main > section { margin-top: 28px; }
 .invites li div { min-width: 0; }
 .invites li b { display: block; font: 600 20px/1.2 var(--display); overflow-wrap: anywhere; }
 .invites .btn { width: auto; min-height: 46px; flex: none; padding: 6px 14px; font-size: 15px; }
-.duel-form fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+.duel-form fieldset { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 8px; margin-top: 16px; }
 .duel-form legend { margin-bottom: 4px; color: var(--c); font-weight: 600; font-size: 14px; }
-.duel-form fieldset input, .duel-form select { width: 100%; min-width: 0; min-height: 48px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.duel-form select { width: 100%; min-width: 0; min-height: 48px; padding: 0 2px 0 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
 .duel-form .hint { margin: 14px 0; }
 .code { text-align: center; text-transform: uppercase; letter-spacing: 6px; font: 800 28px var(--display) !important; }
 

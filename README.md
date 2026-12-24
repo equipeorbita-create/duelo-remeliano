@@ -5,7 +5,7 @@ App mobile-first do racha de society: sorteio de times equilibrados e duelos 1x1
 - Sorteio de times de 5 na linha pela média de estrelas (1 a 5). Qualidades e defeitos só desempatam. Goleiros são fixos e não entram no sorteio.
 - Até 5 duelos, com 2 jurados cada. Se der empate, o 3º jurado é liberado.
 - MVP da Noite, resumo geral e texto pronto para o WhatsApp.
-- O administrador cria os duelos e escolhe os 2 jurados. Cada um recebe um código e vota só no lugar dele.
+- O administrador cria os duelos escolhendo jogadores e jurados do cadastro. Cada um recebe um código e vota só no lugar dele.
 - Rachas encerrados vão para o histórico, no Resumo.
 - Tudo fica salvo no Firebase e aparece ao vivo. Estrelas, qualidades, defeitos e códigos só o administrador vê.
 

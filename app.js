@@ -191,19 +191,40 @@
     return `<section class="invites"><h2>Convites dos jurados</h2><p class="hint">Mande a cada jurado o convite dele. Só você vê os códigos.</p><ul>${rows.map(row).join('')}</ul></section>`;
   }
 
-  // Criar ou editar um duelo: jogadores e os 2 jurados.
+  // Lista para escolher alguém do cadastro. Um nome antigo, fora do cadastro, continua aparecendo no próprio duelo.
+  function personSelect(name, label, current = '', except = []) {
+    const people = roster().map(p => p.name).filter(n => !except.includes(n.toLowerCase()));
+    if (current && !people.includes(current)) people.unshift(current);
+    return `<select name="${name}" aria-label="${label}" required><option value="">Escolher...</option>${people.map(n => `<option value="${esc(n)}"${n === current ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  }
+
+  // Criar ou editar um duelo: jogadores e os 2 jurados, todos vindos do cadastro.
   function duelDialog(duel) {
     const dlg = $('#dialog');
+    const missing = 4 - roster().length;
+    if (!duel && missing > 0) {
+      return ask('Cadastre os jogadores primeiro', `O duelo é montado com quem está na aba Jogadores: 2 jogadores e 2 jurados. ${missing > 1 ? `Faltam ${missing} pessoas` : 'Falta 1 pessoa'} no cadastro.`, 'Ir para Jogadores', () => openSection('jogadores'));
+    }
     const player = p => `<fieldset class="${cls(p)}"><legend>Jogador ${p ? 'B' : 'A'}</legend>
-      <input name="p${p}" list="names" value="${esc(duel?.players[p].name || '')}" placeholder="Nome" maxlength="18" autocomplete="off" required aria-label="Nome do jogador ${p ? 'B' : 'A'}">
+      ${personSelect(`p${p}`, `Jogador ${p ? 'B' : 'A'}`, duel?.players[p].name)}
       <select name="pos${p}" aria-label="Posição do jogador ${p ? 'B' : 'A'}">${POSITIONS.map(x => `<option${x === (duel ? duel.players[p].pos : POSITIONS[p + 2]) ? ' selected' : ''}>${x}</option>`).join('')}</select></fieldset>`;
-    const judge = i => `<label class="field"><span>Jurado ${i + 1}</span><input name="j${i}" list="names" value="${esc(duel?.judges[i].name || '')}" maxlength="18" autocomplete="off" required></label>`;
+    const judge = i => `<label class="field"><span>Jurado ${i + 1}</span>${personSelect(`j${i}`, `Jurado ${i + 1}`, duel?.judges[i].name)}</label>`;
     dlg.innerHTML = `<form class="duel-form"><h2>${duel ? 'Editar duelo' : 'Novo duelo'}</h2><p class="error" role="status"></p>
       ${player(0)}${player(1)}${judge(0)}${judge(1)}
       <p class="hint">${duel ? 'Trocar um jurado apaga o voto dele e gera um código novo.' : 'Depois de salvar, você recebe um código para mandar a cada jurado.'}</p>
-      <datalist id="names">${roster().map(p => `<option value="${esc(p.name)}">`).join('')}</datalist>
       <div class="actions"><button class="btn primary" type="submit">${duel ? 'Salvar' : 'Criar duelo'}</button><button class="btn quiet" type="button">Cancelar</button></div></form>`;
     const form = $('form', dlg);
+    const picks = ['p0', 'p1', 'j0', 'j1'].map(n => form.elements[n]);
+    // Quem já foi escolhido num campo fica indisponível nos outros.
+    const lockTaken = () => picks.forEach(sel => [...sel.options].forEach(o => {
+      o.disabled = Boolean(o.value) && picks.some(x => x !== sel && x.value === o.value);
+    }));
+    form.onchange = e => {
+      const p = ['p0', 'p1'].indexOf(e.target.name);
+      if (p >= 0 && roster().find(x => x.name === e.target.value)?.keeper) form.elements[`pos${p}`].value = 'Goleiro';
+      lockTaken();
+    };
+    lockTaken();
     form.onsubmit = async e => {
       e.preventDefault();
       const f = Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, v.trim()]));
@@ -240,14 +261,16 @@
   function thirdDialog() {
     const dlg = $('#dialog');
     const duel = duelNow();
+    const taken = [playerName(duel, 0), playerName(duel, 1), judgeName(duel, 0), judgeName(duel, 1)].map(x => x.toLowerCase());
+    if (!roster().some(p => !taken.includes(p.name.toLowerCase()))) {
+      return ask('Ninguém disponível', 'Cadastre mais alguém na aba Jogadores para ser o 3º jurado.', 'Ir para Jogadores', () => openSection('jogadores'));
+    }
     dlg.innerHTML = `<form class="duel-form"><h2>3º jurado</h2><p>Quem vai desempatar ${esc(playerName(duel, 0))} x ${esc(playerName(duel, 1))}?</p><p class="error" role="status"></p>
-      <label class="field"><span>Nome</span><input name="name" list="names" maxlength="18" autocomplete="off" required></label>
-      <datalist id="names">${roster().map(p => `<option value="${esc(p.name)}">`).join('')}</datalist>
+      <label class="field"><span>Do cadastro de jogadores</span>${personSelect('name', '3º jurado', '', taken)}</label>
       <div class="actions"><button class="btn primary" type="submit">Escolher</button><button class="btn quiet" type="button">Cancelar</button></div></form>`;
     $('form', dlg).onsubmit = async e => {
       e.preventDefault();
       const name = $('[name=name]', dlg).value.trim();
-      const taken = [playerName(duel, 0), playerName(duel, 1), judgeName(duel, 0), judgeName(duel, 1)].map(x => x.toLowerCase());
       if (!name || taken.includes(name.toLowerCase())) { $('.error', dlg).textContent = name ? 'Essa pessoa já está no duelo.' : 'Escreva o nome.'; return; }
       const btn = $('[type=submit]', dlg);
       btn.disabled = true;
@@ -777,7 +800,7 @@
       </section>`;
   }
 
-  const emptyDuels = () => `<section class="empty"><h2>Nenhum duelo ainda</h2><p>${isAdmin() ? 'Crie um duelo e escolha os 2 jurados.' : 'Os duelos aparecem aqui quando o administrador criar.'}</p>
+  const emptyDuels = () => `<section class="empty"><h2>Nenhum duelo ainda</h2><p>${isAdmin() ? 'Escolha os 2 jogadores e os 2 jurados entre os cadastrados.' : 'Os duelos aparecem aqui quando o administrador criar.'}</p>
     ${isAdmin() ? '<button class="btn primary" type="button" data-act="add">Criar duelo</button>' : ''}</section>`;
 
   const mvpCard = mvp => `<section class="mvp ${mvp ? '' : 'empty'}">${mvp
