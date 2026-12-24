@@ -3,15 +3,16 @@
 App mobile-first do racha de society: sorteio de times equilibrados e duelos 1x1. HTML, CSS e JavaScript puro, sem build.
 
 - Sorteio de times de 5 na linha pela média de estrelas (1 a 5). Qualidades e defeitos só desempatam. Goleiros são fixos e não entram no sorteio.
+- Troca manual de jogadores entre os times e imagem pronta para o WhatsApp.
 - Até 5 duelos, com 2 jurados cada. Se der empate, o 3º jurado é liberado.
 - MVP da Noite, resumo geral e texto pronto para o WhatsApp.
-- O administrador cria os duelos escolhendo jogadores e jurados do cadastro. Cada um recebe um código e vota só no lugar dele.
+- O administrador cria os duelos escolhendo jogadores e jurados do cadastro. Cada um recebe um código e vota só no lugar dele, em segredo até os dois votarem.
 - Rachas encerrados vão para o histórico, no Resumo.
 - Tudo fica salvo no Firebase e aparece ao vivo. Estrelas, qualidades, defeitos e códigos só o administrador vê.
 
 ## Banco
 
-Firebase Realtime Database. As regras do projeto estão em `database.rules.json`: `publico` é de leitura aberta, `privado` é só do administrador, e o voto só é aceito de quem usou o código daquele jurado.
+Firebase Realtime Database. As regras do projeto estão em `database.rules.json`: `publico` é de leitura aberta, `privado` é só do administrador, o voto só é aceito de quem usou o código daquele jurado, e `votos` só abre quando os dois jurados votaram.
 Para trocar a senha do administrador, use Authentication > Usuários no painel do Firebase.
 
 ## Nota

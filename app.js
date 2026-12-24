@@ -44,11 +44,13 @@
     skills: Object.fromEntries(SKILLS.map(s => [s.id, 5])),
     tags: [],
   });
-  const newJudge = () => ({ name: '', cards: [newCard(), newCard()], confirmed: false, pick: null, draft: false });
+  const newJudge = () => ({ name: '', cards: [newCard(), newCard()], confirmed: false, sealed: false, pick: null, draft: false });
+  // confirmed: voto aberto para todos; sealed: voto deste aparelho já salvo, esperando o outro jurado
   const newDuel = () => ({
     id: newId(),
     players: [{ name: '', pos: 'Ala Esquerdo' }, { name: '', pos: 'Ala Direito' }],
     judges: [newJudge(), newJudge(), newJudge()],
+    voted: [false, false, false], // quem já votou, mesmo com o voto ainda em segredo
   });
   const newState = () => ({ id: newId(), date: new Date().toISOString(), duels: [], tab: 0, judge: 0 });
 
@@ -66,10 +68,13 @@
         if (POSITIONS.includes(rp?.pos)) p.pos = rp.pos;
       });
       d.judges.forEach((j, i) => {
-        const rj = rd?.judges?.[i];
+        let rj = rd?.judges?.[i];
+        if (typeof rj === 'string') { try { rj = JSON.parse(rj); } catch { rj = null; } }
         j.name = text(rd?.jurados?.[i]) || text(rj?.name);
         j.confirmed = rj?.confirmed === true;
         j.draft = rj?.draft === true;
+        j.sealed = rj?.sealed === true;
+        d.voted[i] = j.confirmed || (rd?.votou?.[i] ?? rd?.voted?.[i]) === true;
         j.pick = rj?.pick === 0 || rj?.pick === 1 ? rj.pick : null;
         j.cards.forEach((c, k) => {
           const rc = rj?.cards?.[k];
@@ -100,6 +105,7 @@
   let state = load() || newState();
   let history = [];
   let openPast = null; // id do racha antigo aberto na tela
+  let busy = false;    // gravando
   const past = () => history.find(h => h.id === openPast);
   const isAdmin = () => Online.isAdmin;
   const slot = (duel, i) => `${duel.id}_${i}`;
@@ -109,7 +115,7 @@
   const rachaPath = id => `publico/rachas/${id}`;
   const duelPath = duel => `${rachaPath(state.id)}/duels/${duel.id}`;
   const fromRemote = (id, r) => sanitize({ id, date: r?.date, duels: Object.keys(r?.duels || {}).sort().map(k => ({ ...r.duels[k], id: k })) });
-  const savedOnline = (duel, i) => Online.data.publico?.rachas?.[state.id]?.duels?.[duel.id]?.judges?.[i]?.confirmed === true;
+  const votePath = (duel, i) => `votos/${state.id}/${duel.id}${i === undefined ? '' : `/${i}`}`;
 
   // Junta o que está no banco com o rascunho do voto deste aparelho.
   function sync() {
@@ -121,7 +127,8 @@
       const mine = state.duels.find(x => x.id === d.id);
       if (mine) d.judges.forEach((j, i) => {
         const m = mine.judges[i];
-        if (canVote(d, i) && !m.confirmed && (m.draft || !j.confirmed)) d.judges[i] = { ...m, name: j.name };
+        if (!canVote(d, i) || m.confirmed || (j.confirmed && !m.draft)) return;
+        if (m.draft || !d.voted[i] || m.sealed) d.judges[i] = { ...m, name: j.name, sealed: m.sealed && d.voted[i] };
       });
     });
     const at = same ? next.duels.findIndex(d => d.id === state.duels[state.tab]?.id) : -1;
@@ -132,6 +139,41 @@
       .map(id => fromRemote(id, remote.rachas[id])).filter(h => h?.duels.length)
       .sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
     if (openPast && !past()) openPast = null;
+    state.duels.forEach(d => {
+      [0, 1, 2].forEach(i => { if (canVote(d, i) && d.voted[i] && !d.judges[i].confirmed && !d.judges[i].sealed && !d.judges[i].draft) recoverVote(d, i); });
+      if (d.voted[0] && d.voted[1] && !(d.judges[0].confirmed && d.judges[1].confirmed)) openVotes(d);
+    });
+  }
+
+  // Traz de volta o voto lacrado deste jurado (troca de aba, edição cancelada, memória limpa).
+  const working = new Set();
+  async function recoverVote({ id }, i) {
+    const key = `voto ${id} ${i}`;
+    if (working.has(key)) return;
+    working.add(key);
+    try {
+      const raw = JSON.parse(await Online.readOwnVote(state.id, id, i));
+      const at = state.duels.findIndex(d => d.id === id);
+      const judge = state.duels[at]?.judges[i];
+      if (judge && raw && !judge.confirmed && !judge.draft) {
+        const clean = sanitize({ duels: [{ judges: { [i]: raw } }] }).duels[0].judges[i];
+        Object.assign(judge, { cards: clean.cards, pick: clean.pick, sealed: true });
+        render();
+      }
+    } catch { /* sem internet: tenta de novo na próxima atualização */ }
+    working.delete(key);
+  }
+
+  // Os dois votaram, mas o placar não abriu (caiu a internet de quem votou por último): qualquer aparelho abre.
+  function openVotes({ id }) {
+    const key = `abrir ${id}`;
+    if (working.has(key) || busy || !Online.loaded.publico) return;
+    working.add(key);
+    setTimeout(async () => {
+      const d = state.duels.find(x => x.id === id);
+      try { if (d && !(d.judges[0].confirmed && d.judges[1].confirmed) && await Online.reveal(state.id, id)) onRemote(true); } catch { /* outro aparelho tenta */ }
+      working.delete(key);
+    }, 2500);
   }
 
   // Primeiro acesso do administrador nesta versão: traz os duelos do formato antigo ou começa um racha.
@@ -180,7 +222,7 @@
     if (!isAdmin()) return '';
     const row = i => {
       const code = inviteCode(duel, i);
-      const voted = duel.judges[i].confirmed;
+      const voted = duel.voted[i];
       const named = duel.judges[i].name.trim();
       const button = voted ? '' : code ? `<button class="btn" type="button" data-act="copy-invite" data-i="${i}">Copiar convite</button>`
         : named ? `<button class="btn" type="button" data-act="new-invite" data-i="${i}">Gerar código</button>`
@@ -198,6 +240,8 @@
     return `<select name="${name}" aria-label="${label}" required><option value="">Escolher...</option>${people.map(n => `<option value="${esc(n)}"${n === current ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
   }
 
+  const clearVote = (duel, i) => ({ [`${duelPath(duel)}/judges/${i}`]: null, [`${duelPath(duel)}/votou/${i}`]: null, [votePath(duel, i)]: null });
+
   // Criar ou editar um duelo: jogadores e os 2 jurados, todos vindos do cadastro.
   function duelDialog(duel) {
     const dlg = $('#dialog');
@@ -211,7 +255,7 @@
     const judge = i => `<label class="field"><span>Jurado ${i + 1}</span>${personSelect(`j${i}`, `Jurado ${i + 1}`, duel?.judges[i].name)}</label>`;
     dlg.innerHTML = `<form class="duel-form"><h2>${duel ? 'Editar duelo' : 'Novo duelo'}</h2><p class="error" role="status"></p>
       ${player(0)}${player(1)}${judge(0)}${judge(1)}
-      <p class="hint">${duel ? 'Trocar um jurado apaga o voto dele e gera um código novo.' : 'Depois de salvar, você recebe um código para mandar a cada jurado.'}</p>
+      <p class="hint">${duel ? 'Trocar um jurado apaga o voto dele e o desempate, e gera um código novo.' : 'Depois de salvar, você recebe um código para mandar a cada jurado.'}</p>
       <div class="actions"><button class="btn primary" type="submit">${duel ? 'Salvar' : 'Criar duelo'}</button><button class="btn quiet" type="button">Cancelar</button></div></form>`;
     const form = $('form', dlg);
     const picks = ['p0', 'p1', 'j0', 'j1'].map(n => form.elements[n]);
@@ -237,11 +281,19 @@
       const paths = { [`${base}/created`]: true, [`${base}/players`]: [0, 1].map(p => ({ name: f[`p${p}`], pos: f[`pos${p}`] })) };
       [0, 1].forEach(i => {
         const old = duel?.judges[i];
+        const other = 1 - i;
         const name = f[`j${i}`];
         paths[`${base}/jurados/${i}`] = name;
         const swapped = old?.name && old.name !== name;
-        if (swapped) paths[`${base}/judges/${i}`] = null;
-        if (swapped || (!old?.confirmed && !inviteCode(target, i))) Object.assign(paths, invitePaths(target, i));
+        if (swapped) {
+          Object.assign(paths, clearVote(target, i), clearVote(target, 2), { [`${base}/jurados/2`]: null }, invitePaths(target, 2, false));
+          // o voto do outro jurado volta a ficar lacrado até o novo votar
+          if (duel.judges[other].confirmed && !(duel.judges[other].name && duel.judges[other].name !== f[`j${other}`])) {
+            const { cards, pick } = duel.judges[other];
+            Object.assign(paths, { [`${base}/judges/${other}`]: null, [`${base}/votou/${other}`]: true, [votePath(target, other)]: JSON.stringify({ cards, pick, confirmed: true }) });
+          }
+        }
+        if (swapped || (!target.voted[i] && !inviteCode(target, i))) Object.assign(paths, invitePaths(target, i));
       });
       const btn = $('[type=submit]', form);
       btn.disabled = true;
@@ -274,7 +326,7 @@
       if (!name || taken.includes(name.toLowerCase())) { $('.error', dlg).textContent = name ? 'Essa pessoa já está no duelo.' : 'Escreva o nome.'; return; }
       const btn = $('[type=submit]', dlg);
       btn.disabled = true;
-      const ok = await send({ [`${duelPath(duel)}/jurados/2`]: name, [`${duelPath(duel)}/judges/2`]: null, ...invitePaths(duel, 2) }, 'Pronto! Mande o convite para o 3º jurado.');
+      const ok = await send({ [`${duelPath(duel)}/jurados/2`]: name, ...clearVote(duel, 2), ...invitePaths(duel, 2) }, 'Pronto! Mande o convite para o 3º jurado.');
       btn.disabled = false;
       if (!ok) { $('.error', dlg).textContent = 'Não salvou. Tente de novo.'; return; }
       dlg.close();
@@ -284,17 +336,16 @@
     dlg.showModal();
   }
 
-  let busy = false;
-  async function send(paths, message, after, asJudge) {
+  async function send(job, message, after) {
     if (busy) return false;
     busy = true;
     document.body.classList.add('saving');
     try {
-      await (asJudge ? Online.writeVote(paths) : Online.write(paths));
-      after?.();
+      const result = await (typeof job === 'function' ? job() : Online.write(job));
+      after?.(result);
       sync();
       render();
-      if (message) toast(message);
+      if (message) toast(typeof message === 'function' ? message(result) : message);
       return true;
     } catch (e) {
       toast(e.message);
@@ -521,8 +572,16 @@
     const teams = full
       ? list(full.teams).map(t => list(t).map(p => cleanPlayer(p?.id, p))).map(players => ({ average: Sorteio.average(players), players }))
       : list(open.teams).map(t => ({ average: Number(t?.media) || 0, players: list(t?.nomes).map(name => ({ name: String(name).slice(0, 18) })) }));
-    return { date: open.date, teams, keepers: list(open.keepers).map(String) };
+    return { date: open.date, full: Boolean(full), teams, keepers: list(open.keepers).map(String) };
   }
+  // O que vai para o banco: completo para o administrador, nomes e médias para o grupo.
+  function drawPaths(date, teams, keepers) {
+    const open = teams.map(t => ({ media: Math.round(Sorteio.average(t) * 10) / 10, nomes: t.map(p => p.name) }));
+    return { 'publico/sorteio': { date, teams: open, keepers }, 'privado/sorteio': { date, teams, keepers } };
+  }
+
+  // Ajuste manual: toca em dois jogadores de times diferentes e eles trocam de lugar.
+  let adjust = null; // { date, teams, picked: [time, posição] | null, changed }
 
   const starsHtml = n => `<span class="stars" role="img" aria-label="${n} ${n > 1 ? 'estrelas' : 'estrela'}">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
   function traitsHtml(p) {
@@ -531,11 +590,15 @@
     return `${good ? `<span class="good">+ ${good}</span>` : ''}${bad ? `<span class="bad">− ${bad}</span>` : ''}`;
   }
 
-  function teamCard({ average, players }, i) {
+  function teamCard({ average, players }, i, moving) {
     const missing = Sorteio.SIZE - players.length;
     return `<article class="team t${i % 5}"><header><h3>Time ${i + 1}</h3><span>Média ${br(average, 1)} ★</span></header>
       ${missing > 0 ? `<p class="hint">Faltam ${missing}: completa com jogadores do time que perder.</p>` : ''}
-      <ul>${players.map(p => `<li><b>${esc(p.name)}</b>${p.stars ? `${starsHtml(p.stars)}<small>${traitsHtml(p)}</small>` : ''}</li>`).join('')}</ul></article>`;
+      <ul>${players.map((p, k) => {
+        const body = `<b>${esc(p.name)}</b>${p.stars ? `${starsHtml(p.stars)}<small>${traitsHtml(p)}</small>` : ''}`;
+        const on = moving && adjust.picked?.[0] === i && adjust.picked[1] === k;
+        return moving ? `<li><button type="button" class="player" data-act="swap-pick" data-t="${i}" data-k="${k}" aria-pressed="${on}">${body}</button></li>` : `<li>${body}</li>`;
+      }).join('')}</ul></article>`;
   }
 
   // O que dá para sortear com quem está marcado.
@@ -552,11 +615,22 @@
     const here = players.filter(p => !absent.has(p.id));
     const line = here.filter(p => !p.keeper);
     const ok = line.length >= Sorteio.SIZE * 2;
+    if (adjust && (!isAdmin() || adjust.date !== draw?.date)) adjust = null;
+    if (adjust) {
+      const picked = adjust.picked && adjust.teams[adjust.picked[0]][adjust.picked[1]];
+      return `<section id="teams"><h2>Trocar jogadores</h2>
+        <p class="hint" role="status">${picked ? `Agora toque em quem entra no lugar de ${esc(picked.name)}.` : 'Toque num jogador e depois em outro de outro time. A média muda na hora.'}</p>
+        <div class="teams">${adjust.teams.map((players, i) => teamCard({ average: Sorteio.average(players), players }, i, true)).join('')}</div>
+        <div class="actions swap-bar"><button class="btn primary" type="button" data-act="swap-save" ${adjust.changed ? '' : 'disabled'}>Salvar times</button>
+        <button class="btn quiet" type="button" data-act="swap-cancel">Cancelar</button></div></section>`;
+    }
     const result = draw ? `<section id="teams"><h2>Times sorteados</h2>
         <p class="hint">${new Date(draw.date).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</p>
-        <div class="teams">${draw.teams.map(teamCard).join('')}</div>
+        <div class="teams">${draw.teams.map((t, i) => teamCard(t, i)).join('')}</div>
         ${draw.keepers.length ? `<p class="keepers"><b>${draw.keepers.length > 1 ? 'Goleiros fixos' : 'Goleiro fixo'}:</b> ${draw.keepers.map(esc).join(' e ')}</p>` : ''}
-        <button class="btn" type="button" data-act="copy-teams">Copiar para WhatsApp</button></section>` : '';
+        <div class="actions"><button class="btn primary" type="button" data-act="teams-image">Imagem para o WhatsApp</button>
+        <button class="btn" type="button" data-act="copy-teams">Copiar como texto</button>
+        ${draw.full ? '<button class="btn" type="button" data-act="swap-start">Trocar jogadores</button>' : ''}</div></section>` : '';
     if (!isAdmin()) {
       return result || '<section class="empty"><h2>Sorteio de times</h2><p>Os times aparecem aqui assim que o administrador fizer o sorteio.</p></section>';
     }
@@ -655,7 +729,106 @@
     return out.join('\n').trim();
   }
 
+  // Desenha os times numa imagem 1080 px de largura, no estilo do app.
+  async function drawTeamsCanvas(d) {
+    await Promise.all(['800 60px "Saira Condensed"', '600 60px "Saira Condensed"'].map(f => document.fonts.load(f)));
+    const W = 1080, PAD = 48, GAP = 28, HEAD = 610, ROW = 62, BAR = 88;
+    const colors = ['#1fe58d', '#74bcff', '#ffb066', '#cda2ff', '#e8eeea'];
+    const colW = (W - PAD * 2 - GAP) / 2;
+    const rows = [];
+    for (let i = 0; i < d.teams.length; i += 2) rows.push(d.teams.slice(i, i + 2));
+    const lines = t => t.players.length + (t.players.length < Sorteio.SIZE ? 1 : 0);
+    const boxH = pair => BAR + 28 + Math.max(...pair.map(lines)) * ROW + 12;
+    const H = HEAD + rows.reduce((h, p) => h + boxH(p) + GAP, 0) + (d.keepers.length ? 84 : 0) + 40;
+    const cv = Object.assign(document.createElement('canvas'), { width: W, height: H });
+    const c = cv.getContext('2d');
+    const font = (size, weight = 800) => { c.font = `${weight} ${size}px "Saira Condensed", "Arial Narrow", sans-serif`; };
+    const fit = (text, max) => { let t = text; while (c.measureText(t).width > max && t.length > 1) t = `${t.slice(0, -2).trimEnd()}…`; return t; };
+    const box = (x, y, w, h, radii) => { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, radii); else c.rect(x, y, w, h); c.fill(); };
+    c.fillStyle = '#0c100e';
+    c.fillRect(0, 0, W, H);
+    const photo = $('#bannerPhoto');
+    if (photo.complete && photo.naturalWidth) {
+      const k = Math.max(W / photo.naturalWidth, HEAD / photo.naturalHeight);
+      const sw = W / k;
+      c.drawImage(photo, (photo.naturalWidth - sw) / 2, 0, sw, HEAD / k, 0, 0, W, HEAD);
+    }
+    const fade = c.createLinearGradient(0, HEAD * .5, 0, HEAD);
+    fade.addColorStop(0, '#0c100e00');
+    fade.addColorStop(.72, '#0c100ee6');
+    fade.addColorStop(1, '#0c100e');
+    c.fillStyle = fade;
+    c.fillRect(0, 0, W, HEAD + 1);
+    c.fillStyle = '#f1f6f3';
+    font(96);
+    c.fillText('Times do racha', PAD, HEAD - 78);
+    c.fillStyle = colors[0];
+    font(42, 600);
+    c.fillText(`Remela de Gato, ${new Date(d.date).toLocaleDateString('pt-BR')}`, PAD, HEAD - 24);
+    let y = HEAD + 12;
+    rows.forEach((pair, n) => {
+      const h = boxH(pair);
+      pair.forEach((t, k) => {
+        const i = n * 2 + k;
+        const w = pair.length === 1 ? W - PAD * 2 : colW;
+        const x = PAD + k * (colW + GAP);
+        c.fillStyle = '#151b18';
+        box(x, y, w, h, 24);
+        c.fillStyle = colors[i % 5];
+        box(x, y, w, BAR, [24, 24, 0, 0]);
+        c.fillStyle = '#06120c';
+        font(54);
+        c.fillText(`Time ${i + 1}`, x + 26, y + 62);
+        font(38);
+        c.textAlign = 'right';
+        c.fillText(`Média ${br(t.average, 1)} ★`, x + w - 26, y + 58);
+        c.textAlign = 'left';
+        c.fillStyle = '#f1f6f3';
+        font(48, 600);
+        t.players.forEach((p, j) => c.fillText(fit(p.name, w - 52), x + 26, y + BAR + 28 + ROW * j + 44));
+        if (t.players.length < Sorteio.SIZE) {
+          c.fillStyle = '#a3b2aa';
+          font(36, 600);
+          c.fillText(`Faltam ${Sorteio.SIZE - t.players.length}, completa com quem perder`, x + 26, y + BAR + 28 + ROW * t.players.length + 42);
+        }
+      });
+      y += h + GAP;
+    });
+    if (d.keepers.length) {
+      c.fillStyle = '#f5c64f';
+      font(46);
+      c.fillText(fit(`${d.keepers.length > 1 ? 'Goleiros' : 'Goleiro'}: ${d.keepers.join(' e ')}`, W - PAD * 2), PAD, y + 46);
+    }
+    return cv;
+  }
+
+  async function teamsImage() {
+    const d = lastDraw();
+    let blob;
+    try { blob = await new Promise((ok, no) => { drawTeamsCanvas(d).then(cv => cv.toBlob(x => (x ? ok(x) : no()), 'image/png')).catch(no); }); }
+    catch { return toast('Não consegui montar a imagem. Use Copiar como texto.'); }
+    const file = new File([blob], `times-${new Date(d.date).toLocaleDateString('pt-BR').replace(/\//g, '-')}.png`, { type: 'image/png' });
+    const url = URL.createObjectURL(blob);
+    const canShare = Boolean(navigator.canShare?.({ files: [file] }));
+    const dlg = $('#dialog');
+    dlg.innerHTML = `<h2>Imagem dos times</h2><img class="preview" src="${url}" alt="Times sorteados">
+      <div class="actions">${canShare ? '<button class="btn primary" type="button" value="share">Enviar no WhatsApp</button>' : ''}
+        <a class="btn ${canShare ? '' : 'primary'}" href="${url}" download="${file.name}">Baixar imagem</a>
+        <button class="btn quiet" type="button">Fechar</button></div>`;
+    dlg.onclick = async e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.value !== 'share') return dlg.close();
+      try { await navigator.share({ files: [file] }); dlg.close(); }
+      catch (err) { if (err.name !== 'AbortError') { dlg.close(); toast('Não abriu o compartilhamento. Baixe a imagem e envie.'); } }
+    };
+    dlg.addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 10000), { once: true });
+    dlg.showModal();
+    dlg.scrollTop = 0;
+  }
+
   function openSection(name) {
+    adjust = null;
     section = name;
     keep(SECTION_KEY, name);
     render();
@@ -665,6 +838,7 @@
   /* ================= Telas ================= */
   function radar(duel, r) {
     const live = !r.counted.length;
+    if (live && !canVote(duel, state.judge)) return '<h2>Raio-X do duelo</h2><p class="hint">Aparece quando os dois jurados votarem.</p>';
     const judges = live ? [duel.judges[state.judge]] : r.counted;
     const values = [0, 1].map(p => SKILLS.map(s => judges.reduce((t, j) => t + j.cards[p].skills[s.id], 0) / judges.length));
     const cx = 180, cy = 148, R = 98;
@@ -684,7 +858,7 @@
     }).join('');
     const shape = (p, color) => `<polygon points="${poly(values[p].map(v => v / 10))}" fill="${color}" fill-opacity=".22" stroke="${color}" stroke-width="2.5" stroke-linejoin="round"/>`;
     const n = r.counted.length;
-    const caption = live ? (canVote(duel, state.judge) ? 'Prévia do jurado que está avaliando' : 'Ainda sem votos salvos') : n === 1 ? 'Notas do voto já salvo' : `Média dos ${n} votos salvos`;
+    const caption = live ? 'Prévia do seu voto, só você está vendo' : n === 1 ? 'Notas do voto já salvo' : `Média dos ${n} votos salvos`;
     return `<h2>Raio-X do duelo</h2><p class="hint">${caption}</p>
       <svg viewBox="0 0 360 292" role="img" aria-label="Radar comparando os fundamentos de ${esc(playerName(duel, 0))} e ${esc(playerName(duel, 1))}">
         ${rings}${spokes}${shape(0, '#1fe58d')}${shape(1, '#74bcff')}${labels}
@@ -733,7 +907,7 @@
     const tabs = [0, 1, 2].map(i => {
       const locked = i === 2 && !r.needsThird;
       const needed = i === 2 && r.status === 'tie';
-      const sub = locked ? '🔒 Bloqueado' : duel.judges[i].confirmed ? '✓ Salvo' : canVote(duel, i) ? 'Seu voto' : needed && !duel.judges[2].name ? 'A escolher' : 'Falta votar';
+      const sub = locked ? '🔒 Bloqueado' : duel.voted[i] ? '✓ Votou' : canVote(duel, i) ? 'Seu voto' : needed && !duel.judges[2].name ? 'A escolher' : 'Falta votar';
       return `<button type="button" role="tab" data-act="judge" data-i="${i}" aria-selected="${i === ji}" aria-disabled="${locked}" class="${locked ? 'locked' : ''} ${needed ? 'needed' : ''}">
         <b>${i === 2 ? '3º Jurado' : `Jurado ${i + 1}`}</b><small>${sub}</small></button>`;
     }).join('');
@@ -756,21 +930,22 @@
 
     const head = `<div class="judge-tabs" role="tablist" id="judgeTabs">${tabs}</div>`;
     const mine = canVote(duel, ji);
+    const saved = judge.confirmed || judge.sealed;
     if (!mine && !judge.confirmed) {
-      return `<section aria-label="Jurados">${head}<div class="voted"><p>${judge.name.trim() ? `<b>${esc(judge.name)}</b>` : ji === 2 ? 'O 3º jurado' : `O jurado ${ji + 1}`} ainda não votou.</p></div></section>`;
+      return `<section aria-label="Jurados">${head}<div class="voted"><p>${judge.name.trim() ? `<b>${esc(judge.name)}</b>` : ji === 2 ? 'O 3º jurado' : `O jurado ${ji + 1}`} ${duel.voted[ji] ? 'já votou. O voto fica em segredo até o outro jurado votar.' : 'ainda não votou.'}</p></div></section>`;
     }
     return `<section aria-label="Jurados">${head}
       <div class="live"><span>${names[0]}</span><b class="a" id="live0">${grade1(grades[0])}</b><i>x</i><b class="b" id="live1">${grade1(grades[1])}</b><span>${names[1]}</span></div>
-      ${judge.confirmed ? `<div class="voted"><p>Voto salvo: <b>${esc(judgeName(duel, ji))}</b></p>
-        ${mine ? '<button class="btn" type="button" data-act="reopen">Editar voto</button>' : ''}</div>` : `<div class="voted"><p>Você vota como <b>${esc(judgeName(duel, ji))}</b></p></div>`}
-      <fieldset ${judge.confirmed ? 'disabled' : ''}>
+      ${saved ? `<div class="voted"><p>Voto salvo: <b>${esc(judgeName(duel, ji))}</b></p>${judge.sealed ? '<p class="hint">Em segredo até o outro jurado votar.</p>' : ''}
+        ${mine ? '<button class="btn" type="button" data-act="reopen">Editar voto</button>' : ''}</div>` : `<div class="voted"><p>Você vota como <b>${esc(judgeName(duel, ji))}</b></p><p class="hint">Ninguém vê seu voto até os dois jurados votarem.</p></div>`}
+      <fieldset ${saved ? 'disabled' : ''}>
         <div class="group"><h3>Lances do jogo</h3>${counters}</div>
         <div class="group"><h3>Fundamentos</h3><p class="hint">De 0 a 10, arraste para o lado</p>${skills}</div>
         <div class="group"><h3>Zoeira</h3><p class="hint">Não mexe na nota, só na reputação</p>${tags}</div>
         <div id="minerva">${minerva(duel)}</div>
       </fieldset>
-      ${judge.confirmed ? '' : `<button class="btn primary confirm" id="confirmBtn" type="button" data-act="confirm" ${canConfirm(judge) ? '' : 'disabled'}>Salvar voto</button>
-        ${savedOnline(duel, ji) ? '<button class="btn quiet" type="button" data-act="cancel-edit">Cancelar edição</button>' : ''}`}
+      ${saved ? '' : `<button class="btn primary confirm" id="confirmBtn" type="button" data-act="confirm" ${canConfirm(judge) ? '' : 'disabled'}>Salvar voto</button>
+        ${duel.voted[ji] ? '<button class="btn quiet" type="button" data-act="cancel-edit">Cancelar edição</button>' : ''}`}
       <details><summary>Como a nota é calculada?</summary>
         <p>Média dos 5 fundamentos, mais 0,5 por gol, 0,3 por assistência e 0,3 por boa jogada, menos 0,3 por erro. A nota fica sempre entre 0 e 10. Quem tem a maior nota leva o voto do jurado.</p></details>
     </section>`;
@@ -1048,9 +1223,32 @@
       if (!teams) return;
       const keepers = here.filter(p => p.keeper).map(p => p.name);
       const date = new Date().toISOString();
-      const open = teams.map(t => ({ media: Math.round(Sorteio.average(t) * 10) / 10, nomes: t.map(p => p.name) }));
-      if (await send({ 'publico/sorteio': { date, teams: open, keepers }, 'privado/sorteio': { date, teams, keepers } }, 'Times sorteados!')) $('#teams').scrollIntoView({ behavior: smooth(), block: 'start' });
+      if (await send(drawPaths(date, teams, keepers), 'Times sorteados!')) $('#teams').scrollIntoView({ behavior: smooth(), block: 'start' });
     },
+    'swap-start'() {
+      const d = lastDraw();
+      adjust = { date: d.date, teams: d.teams.map(t => [...t.players]), picked: null, changed: false };
+      render();
+      $('#teams').scrollIntoView({ block: 'start' });
+    },
+    'swap-pick'(el) {
+      const here = [+el.dataset.t, +el.dataset.k];
+      const from = adjust.picked;
+      if (!from) adjust.picked = here;
+      else if (from[0] === here[0]) adjust.picked = from[1] === here[1] ? null : here; // mesmo time: só muda a escolha
+      else {
+        const t = adjust.teams;
+        [t[from[0]][from[1]], t[here[0]][here[1]]] = [t[here[0]][here[1]], t[from[0]][from[1]]];
+        Object.assign(adjust, { picked: null, changed: true });
+      }
+      render();
+    },
+    'swap-cancel'() { adjust = null; render(); },
+    async 'swap-save'() {
+      const { date, teams } = adjust;
+      await send(drawPaths(date, teams, lastDraw().keepers), 'Times atualizados!', () => { adjust = null; });
+    },
+    'teams-image': teamsImage,
     'copy-teams': () => copy(teamsText()),
     photo: photoMenu,
     tab: el => goTo(el.dataset.i === 'resumo' ? 'resumo' : +el.dataset.i),
@@ -1094,15 +1292,18 @@
       const judge = duel.judges[at];
       if (!canConfirm(judge)) return;
       const { cards, pick } = judge;
-      const ok = await send({ [`${duelPath(duel)}/judges/${at}`]: { cards, pick, confirmed: true } }, 'Voto salvo!', () => {
-        const now = state.duels.find(d => d.id === duel.id);
-        if (now) Object.assign(now.judges[at], { confirmed: true, draft: false });
-      }, true);
+      const vote = JSON.stringify({ cards, pick, confirmed: true });
+      const ok = await send(() => Online.saveVote(state.id, duel.id, at, vote),
+        open => (open ? 'Voto salvo!' : 'Voto salvo em segredo!'),
+        open => {
+          const now = state.duels.find(d => d.id === duel.id);
+          if (now) Object.assign(now.judges[at], { draft: false, sealed: !open });
+        });
       if (!ok || state.tab === 'resumo' || !duelNow()) return;
       if (evaluate(duelNow()).status === 'open') return showJudges();
       $('.result').scrollIntoView({ behavior: smooth(), block: 'center' });
     },
-    reopen() { Object.assign(duelNow().judges[state.judge], { confirmed: false, draft: true }); render(); },
+    reopen() { Object.assign(duelNow().judges[state.judge], { confirmed: false, sealed: false, draft: true }); render(); },
     'cancel-edit'() { duelNow().judges[state.judge].draft = false; sync(); render(); },
     'copy-duel': () => copy(duelText(duelNow(), state.tab)),
     'copy-all': () => copy(summaryText()),
@@ -1110,7 +1311,7 @@
       const i = state.tab;
       ask(`Excluir o Duelo ${i + 1}?`, 'As notas e os votos deste duelo serão apagados.', 'Excluir duelo', () => {
         const next = Math.min(i, state.duels.length - 2);
-        send({ [duelPath(state.duels[i])]: null, ...cancelInvites([state.duels[i]]) }, 'Duelo excluído.').then(ok => ok && goTo(next));
+        send({ [duelPath(state.duels[i])]: null, [votePath(state.duels[i])]: null, ...cancelInvites([state.duels[i]]) }, 'Duelo excluído.').then(ok => ok && goTo(next));
       });
     },
     archive() {
@@ -1124,7 +1325,7 @@
     reset() {
       ask('Apagar este racha?', 'Os duelos e votos deste racha serão apagados para todo mundo, sem ir para o histórico. Os rachas já salvos continuam lá.', 'Apagar', () => {
         const next = newState();
-        send({ 'publico/atual': next.id, [rachaPath(next.id)]: { date: next.date }, [rachaPath(state.id)]: null, ...cancelInvites(state.duels) }, 'Racha novo, bora pro jogo!').then(ok => ok && goTo(0));
+        send({ 'publico/atual': next.id, [rachaPath(next.id)]: { date: next.date }, [rachaPath(state.id)]: null, [`votos/${state.id}`]: null, ...cancelInvites(state.duels) }, 'Racha novo, bora pro jogo!').then(ok => ok && goTo(0));
       });
     },
     'open-past'(el) { openPast = el.dataset.i; render(); toTop(); },
@@ -1134,13 +1335,13 @@
       const keep = hasContent(state);
       ask('Editar este racha?', `Ele volta para as abas de duelo.${keep ? ' O racha atual fica guardado em "Rachas salvos".' : ''}`, 'Editar racha', () => {
         const paths = { 'publico/atual': openPast, ...cancelInvites(state.duels) };
-        if (!keep) paths[rachaPath(state.id)] = null;
+        if (!keep) Object.assign(paths, { [rachaPath(state.id)]: null, [`votos/${state.id}`]: null });
         send(paths).then(ok => ok && goTo(0));
       });
     },
     'delete-past'() {
       ask('Excluir do histórico?', `O racha de ${dateBr(past())} será apagado para todo mundo e não dá para recuperar.`, 'Excluir racha', () => {
-        send({ [rachaPath(openPast)]: null }, 'Racha excluído.').then(ok => ok && goTo('resumo'));
+        send({ [rachaPath(openPast)]: null, [`votos/${openPast}`]: null }, 'Racha excluído.').then(ok => ok && goTo('resumo'));
       });
     },
   };

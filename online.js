@@ -1,6 +1,7 @@
 /* Conexão com o Firebase.
    publico  -> todo mundo lê (duelos, votos, times com média)
    privado  -> só o administrador (jogadores, estrelas, convites)
+   votos    -> voto lacrado; o banco só abre um duelo quando os 2 jurados votaram
    codigos  -> um registro por convite; só abre para quem sabe o código
    acessos  -> liga um aparelho ao convite que ele usou
    Quem garante isso são as regras do banco (database.rules.json), não esta página. */
@@ -169,12 +170,12 @@ const Online = (() => {
   async function patch(paths, getToken) {
     const body = JSON.stringify(paths);
     const send = async force => {
-      const t = await getToken(force);
-      try { return await fetch(`${DB}/.json?auth=${encodeURIComponent(t)}`, { method: 'PATCH', body }); }
+      const query = getToken ? `?auth=${encodeURIComponent(await getToken(force))}` : '';
+      try { return await fetch(`${DB}/.json${query}`, { method: 'PATCH', body }); }
       catch { throw new Error('Sem internet: não salvou. Tente de novo.'); }
     };
     let res = await send(false);
-    if (res.status === 401) res = await send(true);
+    if (res.status === 401 && getToken) res = await send(true);
     if (res.status === 401) throw Object.assign(new Error('Você não tem permissão para isso.'), { denied: true });
     if (!res.ok) throw new Error('O servidor recusou. Não salvou, tente de novo.');
     Object.entries(JSON.parse(body)).forEach(([k, v]) => setPath(k, v));
@@ -185,7 +186,7 @@ const Online = (() => {
     let res;
     try { res = await fetch(`${DB}/${path}.json${token ? `?auth=${encodeURIComponent(token)}` : ''}`); }
     catch { throw new Error('Sem internet. Tente de novo.'); }
-    if (!res.ok) throw new Error('O servidor recusou. Tente de novo.');
+    if (!res.ok) throw Object.assign(new Error('O servidor recusou. Tente de novo.'), { denied: res.status === 401 });
     return res.json();
   }
 
@@ -203,16 +204,33 @@ const Online = (() => {
     return invite;
   }
 
-  async function writeVote(paths) {
-    try { await patch(paths, deviceToken); }
-    catch (e) { throw e.denied ? new Error('Seu código não vale mais neste duelo. Peça outro ao administrador.') : e; }
+  const duelRoot = (racha, duel) => `publico/rachas/${racha}/duels/${duel}`;
+
+  // Guarda o voto lacrado. Devolve true se os dois jurados já votaram e o placar abriu.
+  async function saveVote(racha, duel, judge, vote) {
+    try {
+      await patch({ [`votos/${racha}/${duel}/${judge}`]: vote, [`${duelRoot(racha, duel)}/votou/${judge}`]: true }, deviceToken);
+    } catch (e) { throw e.denied ? new Error('Seu código não vale mais neste duelo. Peça outro ao administrador.') : e; }
+    try { return await reveal(racha, duel); }
+    catch { throw new Error('Voto guardado, mas o placar não atualizou. Toque em salvar de novo.'); }
   }
+
+  // Copia os votos para a área pública. O banco só aceita se os dois existirem e a cópia for idêntica.
+  async function reveal(racha, duel) {
+    let votes;
+    try { votes = await get(`votos/${racha}/${duel}`); }
+    catch (e) { if (e.denied) return false; throw e; }
+    await patch(Object.fromEntries(Object.entries(votes).filter(([, v]) => typeof v === 'string').map(([i, v]) => [`${duelRoot(racha, duel)}/judges/${i}`, v])), null);
+    return true;
+  }
+
+  const readOwnVote = async (racha, duel, judge) => get(`votos/${racha}/${duel}/${judge}`, await deviceToken());
 
   ['duelo-remeliano:online', 'duelo-remeliano:historico'].forEach(k => store(k, null)); // sobras da versão anterior
 
   return {
     start(callback) { notify = callback; publicStream.connect(); if (admin) privateStream.connect(); },
-    login, logout, redeem, writeVote,
+    login, logout, redeem, saveVote, reveal, readOwnVote,
     write: paths => patch(paths, adminToken),
     readAsAdmin: async path => get(path, await adminToken()),
     hasCode: slot => Boolean(codes[slot]),

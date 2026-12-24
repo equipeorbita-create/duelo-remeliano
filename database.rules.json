@@ -9,7 +9,12 @@
             "$duelo": {
               "judges": {
                 "$jurado": {
-                  ".write": "auth != null && newData.exists() && root.child('publico/atual').val() === $racha && root.child('publico/rachas/' + $racha + '/duels/' + $duelo).exists() && root.child('codigos/' + root.child('acessos/' + auth.uid + '/' + $duelo + '_' + $jurado).val() + '/slot').val() === $duelo + '_' + $jurado"
+                  ".write": "newData.isString() && root.child('votos/' + $racha + '/' + $duelo + '/0').exists() && root.child('votos/' + $racha + '/' + $duelo + '/1').exists() && newData.val() === root.child('votos/' + $racha + '/' + $duelo + '/' + $jurado).val()"
+                }
+              },
+              "votou": {
+                "$jurado": {
+                  ".write": "auth != null && newData.val() === true && root.child('publico/atual').val() === $racha && root.child('publico/rachas/' + $racha + '/duels/' + $duelo).exists() && root.child('codigos/' + root.child('acessos/' + auth.uid + '/' + $duelo + '_' + $jurado).val() + '/slot').val() === $duelo + '_' + $jurado"
                 }
               }
             }
@@ -43,6 +48,18 @@
     "rachas": {
       ".read": "auth != null && auth.token.email === 'jurado@remela.com'",
       ".write": "auth != null && auth.token.email === 'jurado@remela.com'"
+    },
+    "votos": {
+      ".write": "auth != null && auth.token.email === 'jurado@remela.com'",
+      "$racha": {
+        "$duelo": {
+          ".read": "data.child('0').exists() && data.child('1').exists()",
+          "$jurado": {
+            ".read": "auth != null && root.child('codigos/' + root.child('acessos/' + auth.uid + '/' + $duelo + '_' + $jurado).val() + '/slot').val() === $duelo + '_' + $jurado",
+            ".write": "auth != null && newData.isString() && newData.val().length < 3000 && root.child('publico/atual').val() === $racha && root.child('publico/rachas/' + $racha + '/duels/' + $duelo).exists() && root.child('codigos/' + root.child('acessos/' + auth.uid + '/' + $duelo + '_' + $jurado).val() + '/slot').val() === $duelo + '_' + $jurado"
+          }
+        }
+      }
     }
   }
 }
