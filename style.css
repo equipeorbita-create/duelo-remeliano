@@ -133,7 +133,7 @@ h3 { font-size: 21px; }
 .dot::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--muted); }
 .dot.online::before { background: var(--green); }
 .dot.offline::before { background: var(--alert); }
-.saving main, .saving .tabbar { opacity: .6; pointer-events: none; }
+.saving main, .saving .tabbar, .saving .dueltabs { opacity: .6; pointer-events: none; }
 .error { min-height: 1.4em; margin: 8px 0 !important; color: var(--alert) !important; }
 
 /* ---------- Estrutura ---------- */
@@ -383,6 +383,80 @@ summary { min-height: 44px; padding: 11px 0; cursor: pointer; }
 .st-tie { color: var(--alert); }
 .st-done { color: var(--green); }
 
+/* ---------- Sorteio e jogadores ---------- */
+.empty { text-align: center; }
+.empty p { margin: 6px 0 18px; color: var(--muted); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.link { min-height: 44px; flex: none; border: 0; background: none; color: var(--green); font-weight: 600; font-size: 14px; }
+.sub { margin-top: 24px; }
+.count-line { margin: 22px 0 12px; font-weight: 600; }
+
+.stars { flex: none; color: var(--gold); font-size: 16px; letter-spacing: 1px; white-space: nowrap; }
+.stars i { color: var(--line); font-style: normal; }
+.good, .bad { display: block; }
+.good { color: var(--green); }
+.bad { color: var(--alert); }
+
+.teams { display: grid; gap: 14px; margin: 14px 0; }
+.team { --c: var(--green); overflow: hidden; border-radius: 14px; background: var(--surface); }
+.team.t1 { --c: var(--blue); }
+.team.t2 { --c: #ffb066; }
+.team.t3 { --c: #cda2ff; }
+.team.t4 { --c: #e8eeea; }
+.team header { display: flex; align-items: baseline; justify-content: space-between; padding: 10px 14px; background: var(--c); color: #06120c; font: 800 20px var(--display); }
+.team header h3 { font-size: 24px; }
+.team header small { margin-left: 6px; font: 600 16px var(--display); }
+.team > .hint { padding: 10px 14px 0; }
+.team ul { padding: 2px 14px; list-style: none; }
+.team li, .player { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 11px 0; }
+.team li + li { border-top: 1px solid var(--line); }
+.team li b, .player b { font: 600 20px/1.2 var(--display); overflow-wrap: anywhere; }
+.team li small, .player small { grid-column: 1 / -1; font-size: 14px; }
+.keepers { margin-bottom: 14px; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.chips button, .chip span {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: none;
+  font-size: 15px;
+}
+.chips button { color: var(--muted); }
+.chips [aria-pressed=true] { border-color: var(--green); background: #12372a; color: var(--text); }
+
+.players { margin-top: 10px; }
+.player { width: 100%; min-height: 56px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; }
+.gk { color: var(--muted); font-size: 14px; }
+section > .hint + .btn { margin-top: 14px; }
+
+.player-form fieldset { margin-top: 20px; }
+.player-form .field { margin-top: 6px; }
+.player-form .actions { margin-top: 20px; }
+.player-form legend { padding: 0; color: var(--muted); font-size: 14px; }
+.player-form input[type=radio], .player-form input[type=checkbox] { position: absolute; opacity: 0; pointer-events: none; }
+.player-form label { position: relative; cursor: pointer; }
+.player-form input:focus-visible + span, .player-form input:focus-visible + label { outline: 3px solid var(--green); outline-offset: 2px; }
+.seg label { display: inline-block; margin: 6px 8px 0 0; }
+.seg span { display: grid; min-height: 46px; padding: 0 18px; place-items: center; border: 1px solid var(--line); border-radius: 10px; }
+.seg :checked + span { border-color: var(--green); background: var(--green); color: #04190e; font-weight: 650; }
+.chip :checked + span { background: var(--green); border-color: var(--green); color: #04190e; font-weight: 600; }
+.chip.bad :checked + span { background: var(--alert); border-color: var(--alert); color: #241003; }
+.chip span { color: var(--text); }
+/* ordem invertida no HTML: a estrela marcada acende as anteriores */
+.star-pick { position: relative; }
+.star-pick div { display: inline-flex; flex-direction: row-reverse; }
+.star-pick label { width: 50px; height: 50px; color: var(--line); font-size: 40px; line-height: 50px; text-align: center; }
+.star-pick :checked ~ label { color: var(--gold); }
+.player-form:has([value=keeper]:checked) .line-only { display: none; }
+.player-form .hint { margin: 12px 0 0; }
+.error.ok { color: var(--green) !important; }
+dialog { max-height: 88dvh; overflow-y: auto; }
+
 /* ---------- Abas fixas ---------- */
 .tabbar {
   position: fixed;
@@ -399,7 +473,9 @@ summary { min-height: 44px; padding: 11px 0; cursor: pointer; }
 }
 .tabscroll { display: flex; flex: 1; min-width: 0; gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .tabscroll::-webkit-scrollbar { display: none; }
-.tabbar button {
+.tabbar button { flex: 1; height: 56px; border: 0; border-radius: 10px; background: none; }
+.dueltabs { display: flex; margin: 4px 0 8px; padding: 6px 8px; background: var(--surface); }
+.dueltabs button {
   flex: none;
   min-width: 92px;
   height: 56px;
@@ -410,12 +486,12 @@ summary { min-height: 44px; padding: 11px 0; cursor: pointer; }
   line-height: 1.15;
   white-space: nowrap;
 }
-.tabbar button b { display: block; font: 800 19px/1.15 var(--display); }
-.tabbar button small { font-size: 12px; }
-.tabbar [aria-current=page] { background: var(--raised); box-shadow: inset 0 3px var(--green); }
-.tabbar .summary { margin-left: 8px; min-width: 84px; background: var(--raised); }
-.tabbar .summary small { color: var(--gold); }
-.tabbar .add { color: var(--green); }
+.tabbar button b, .dueltabs button b { display: block; font: 800 19px/1.15 var(--display); }
+.dueltabs button small { font-size: 12px; }
+.tabbar [aria-current=page], .dueltabs [aria-current=page] { background: var(--raised); box-shadow: inset 0 3px var(--green); }
+.dueltabs .summary { margin-left: 8px; min-width: 84px; background: var(--raised); }
+.dueltabs .summary small { color: var(--gold); }
+.dueltabs .add { color: var(--green); }
 
 /* ---------- Toast e diálogo ---------- */
 .toast {

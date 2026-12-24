@@ -1,7 +1,8 @@
 # Duelo Remeliano — Remela de Gato
 
-App mobile-first para avaliar os duelos 1x1 do racha de society. HTML, CSS e JavaScript puro, sem build.
+App mobile-first do racha de society: sorteio de times equilibrados e duelos 1x1. HTML, CSS e JavaScript puro, sem build.
 
+- Sorteio de times de 5 na linha por estrelas (1 a 5). Qualidades e defeitos só desempatam. Goleiros são fixos e não entram no sorteio.
 - Até 5 duelos, com 2 jurados cada. Se der empate, o 3º jurado é liberado.
 - MVP da Noite, resumo geral e texto pronto para o WhatsApp.
 - Jogadores e votos têm Salvar e Editar. Rachas encerrados vão para o histórico, no Resumo.

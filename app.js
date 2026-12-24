@@ -232,7 +232,7 @@
 
   function loginDialog() {
     const dlg = $('#dialog');
-    dlg.innerHTML = `<form><h2>Entrar como jurado</h2><p>Com a senha do racha você vota e edita os duelos.</p>
+    dlg.innerHTML = `<form><h2>Entrar como jurado</h2><p>Com a senha do racha você sorteia os times, vota e edita os duelos.</p>
       <label class="field"><span>Senha do racha</span><input type="password" autocomplete="current-password" required></label>
       <p class="error" role="alert"></p>
       <div class="actions"><button class="btn primary" type="submit">Entrar</button><button class="btn quiet" type="button">Cancelar</button></div></form>`;
@@ -247,7 +247,7 @@
         dlg.innerHTML = '';
         sync();
         render();
-        toast('Pronto, você já pode votar.');
+        toast('Pronto, você entrou como jurado.');
         seed();
       } catch (err) { $('.error', dlg).textContent = err.message; btn.disabled = false; }
     };
@@ -353,6 +353,170 @@
       if (b.value === 'ok') onConfirm();
     };
     dlg.showModal();
+  }
+
+  /* ================= Jogadores e sorteio de times ================= */
+  const SECTIONS = [['sorteio', 'Sorteio'], ['jogadores', 'Jogadores'], ['duelos', 'Duelos']];
+  const SECTION_KEY = 'duelo-remeliano:aba';
+  const ABSENT_KEY = 'duelo-remeliano:ausentes';
+  const local = (key, def) => { try { return JSON.parse(localStorage.getItem(key)) ?? def; } catch { return def; } };
+  const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* sem espaço */ } };
+  let section = SECTIONS.some(x => x[0] === local(SECTION_KEY)) ? local(SECTION_KEY) : 'sorteio';
+  let absent = new Set([local(ABSENT_KEY, [])].flat()); // quem não vai jogar hoje (só neste aparelho)
+
+  const cleanPlayer = (id, p) => ({
+    id,
+    name: String(p?.name || '').slice(0, 18),
+    stars: Math.min(5, Math.max(1, Math.round(p?.stars) || 3)),
+    keeper: p?.keeper === true,
+    traits: Sorteio.TRAITS.map(t => t.id).filter(t => Array.isArray(p?.traits) && p.traits.includes(t)),
+  });
+  const list = x => (x && typeof x === 'object' ? Object.values(x) : []);
+  const roster = () => Object.entries(Online.data?.elenco || {}).map(([id, p]) => cleanPlayer(id, p))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  function lastDraw() {
+    const d = Online.data?.sorteio;
+    if (!d?.teams) return null;
+    return { date: d.date, teams: list(d.teams).map(t => list(t).map(p => cleanPlayer(p?.id, p))), keepers: list(d.keepers).map(String) };
+  }
+
+  const starsHtml = n => `<span class="stars" role="img" aria-label="${n} ${n > 1 ? 'estrelas' : 'estrela'}">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>`;
+  function traitsHtml(p) {
+    const group = good => Sorteio.TRAITS.filter(t => t.good === good && p.traits.includes(t.id)).map(t => t.label).join(', ');
+    const [good, bad] = [group(true), group(false)];
+    return `${good ? `<span class="good">+ ${good}</span>` : ''}${bad ? `<span class="bad">− ${bad}</span>` : ''}`;
+  }
+
+  function teamCard(team, i) {
+    const total = Sorteio.stars(team);
+    const missing = Sorteio.SIZE - team.length;
+    return `<article class="team t${i % 5}"><header><h3>Time ${i + 1}</h3><span>${total} ★ <small>média ${br(total / team.length, 1)}</small></span></header>
+      ${missing ? `<p class="hint">Faltam ${missing}: completa com jogadores do time que perder.</p>` : ''}
+      <ul>${team.map(p => `<li><b>${esc(p.name)}</b>${starsHtml(p.stars)}<small>${traitsHtml(p)}</small></li>`).join('')}</ul></article>`;
+  }
+
+  // O que dá para sortear com quem está marcado.
+  function drawStatus(line) {
+    const n = line.length, size = Sorteio.SIZE;
+    if (n < size * 2) return `${n} na linha. Marque mais ${size * 2 - n} para fechar 2 times de 5.`;
+    const rest = n % size;
+    return `${n} na linha: ${Math.floor(n / size)} times completos${rest ? ` e 1 time com ${rest}` : ''}.`;
+  }
+
+  function drawView() {
+    const draw = lastDraw();
+    const players = roster();
+    const here = players.filter(p => !absent.has(p.id));
+    const line = here.filter(p => !p.keeper);
+    const ok = line.length >= Sorteio.SIZE * 2;
+    const result = draw ? `<section id="teams"><h2>Times sorteados</h2>
+        <p class="hint">${new Date(draw.date).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</p>
+        <div class="teams">${draw.teams.map(teamCard).join('')}</div>
+        ${draw.keepers.length ? `<p class="keepers"><b>${draw.keepers.length > 1 ? 'Goleiros fixos' : 'Goleiro fixo'}:</b> ${draw.keepers.map(esc).join(' e ')}</p>` : ''}
+        <button class="btn" type="button" data-act="copy-teams">Copiar para WhatsApp</button></section>` : '';
+    if (!canEdit()) {
+      return result || '<section class="empty"><h2>Sorteio de times</h2><p>Os times aparecem aqui assim que um jurado fizer o sorteio.</p></section>';
+    }
+    if (!players.length) {
+      return `${result}<section class="empty"><h2>Sorteio de times</h2><p>Primeiro cadastre os jogadores com as estrelas de cada um.</p>
+        <button class="btn primary" type="button" data-act="new-player">Adicionar jogador</button></section>`;
+    }
+    const chips = arr => arr.map(p => `<button type="button" data-act="present" data-id="${esc(p.id)}" aria-pressed="${!absent.has(p.id)}">${esc(p.name)}${p.keeper ? '' : ` <small>${p.stars}★</small>`}</button>`).join('');
+    const keepers = players.filter(p => p.keeper);
+    const all = here.length === players.length;
+    return `${result}<section><div class="row"><h2>Quem vai jogar?</h2><button type="button" class="link" data-act="present-all">${all ? 'Desmarcar todos' : 'Marcar todos'}</button></div>
+        <div class="chips">${chips(players.filter(p => !p.keeper))}</div>
+        ${keepers.length ? `<h3 class="sub">Goleiros fixos</h3><p class="hint">Ficam no gol e não entram no sorteio.</p><div class="chips">${chips(keepers)}</div>` : ''}
+        <p class="count-line">${drawStatus(line)}</p>
+        <button class="btn primary" type="button" data-act="draw" ${ok ? '' : 'disabled'}>${draw ? 'Sortear de novo' : 'Sortear times'}</button>
+        <details><summary>Como o sorteio funciona?</summary><p>O app mistura todo mundo e busca a divisão com a soma de estrelas mais parecida entre os times. Entre divisões iguais em estrelas, escolhe a que melhor espalha as qualidades e os defeitos.</p></details>
+      </section>`;
+  }
+
+  function rosterView() {
+    const players = roster();
+    const row = p => {
+      const body = `<b>${esc(p.name)}</b>${p.keeper ? '<span class="gk">Goleiro</span>' : starsHtml(p.stars)}<small>${traitsHtml(p)}</small>`;
+      return canEdit() ? `<button type="button" class="player" data-act="edit-player" data-id="${esc(p.id)}">${body}</button>` : `<div class="player">${body}</div>`;
+    };
+    const line = players.filter(p => !p.keeper).sort((a, b) => b.stars - a.stars);
+    const keepers = players.filter(p => p.keeper);
+    const add = canEdit() ? '<button class="btn primary" type="button" data-act="new-player">Adicionar jogador</button>' : '';
+    if (!players.length) return `<section class="empty"><h2>Jogadores</h2><p>${canEdit() ? 'Cadastre o pessoal do racha com estrelas de 1 a 5.' : 'Ninguém cadastrado ainda.'}</p>${add}</section>`;
+    return `<section><h2>Jogadores</h2><p class="hint">${line.length} na linha${keepers.length ? `, ${keepers.length} no gol` : ''}${canEdit() ? '. Toque num nome para editar.' : ''}</p>${add}
+      <div class="players">${line.map(row).join('')}</div>
+      ${keepers.length ? `<h3 class="sub">Goleiros fixos</h3><div class="players">${keepers.map(row).join('')}</div>` : ''}</section>`;
+  }
+
+  function playerDialog(id) {
+    const dlg = $('#dialog');
+    const player = id ? roster().find(p => p.id === id) : null;
+    if (id && !player) return;
+    const traits = good => Sorteio.TRAITS.filter(t => t.good === good).map(t =>
+      `<label class="chip ${good ? 'good' : 'bad'}"><input type="checkbox" name="trait" value="${t.id}" ${player?.traits.includes(t.id) ? 'checked' : ''}><span>${t.label}</span></label>`).join('');
+    dlg.innerHTML = `<form class="player-form"><h2>${player ? 'Editar jogador' : 'Novo jogador'}</h2>
+      <p class="error" role="status"></p>
+      <label class="field"><span>Nome</span><input name="name" value="${esc(player?.name || '')}" maxlength="18" autocomplete="off" required></label>
+      <fieldset class="seg"><legend>Posição</legend>
+        <label><input type="radio" name="kind" value="line" ${player?.keeper ? '' : 'checked'}><span>Linha</span></label>
+        <label><input type="radio" name="kind" value="keeper" ${player?.keeper ? 'checked' : ''}><span>Goleiro fixo</span></label></fieldset>
+      <div class="line-only">
+        <fieldset class="star-pick"><legend>Estrelas</legend><div>${[5, 4, 3, 2, 1].map(n =>
+    `<input type="radio" name="stars" id="st${n}" value="${n}" ${(player?.stars || 3) === n ? 'checked' : ''}><label for="st${n}" aria-label="${n} ${n > 1 ? 'estrelas' : 'estrela'}">★</label>`).join('')}</div></fieldset>
+        <fieldset><legend>Qualidades</legend><div class="chips">${traits(true)}</div></fieldset>
+        <fieldset><legend>Defeitos</legend><div class="chips">${traits(false)}</div></fieldset>
+        <p class="hint">Qualidades e defeitos só desempatam o sorteio.</p></div>
+      <div class="actions"><button class="btn primary" type="submit">Salvar</button>
+        ${player ? '<button class="btn quiet" type="button" value="delete">Excluir jogador</button>' : ''}
+        <button class="btn quiet" type="button" value="close">${player ? 'Cancelar' : 'Fechar'}</button></div></form>`;
+    const form = $('form', dlg);
+    const note = (text, ok) => { dlg.scrollTop = 0; $('.error', dlg).textContent = text; $('.error', dlg).classList.toggle('ok', Boolean(ok)); };
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const f = new FormData(form);
+      const name = f.get('name').trim();
+      if (!name) return note('Escreva o nome do jogador.');
+      if (roster().some(p => p.id !== id && p.name.trim().toLowerCase() === name.toLowerCase())) return note('Já existe um jogador com esse nome.');
+      const keeper = f.get('kind') === 'keeper';
+      const btn = $('[type=submit]', form);
+      btn.disabled = true;
+      const ok = await send({ [`elenco/${id || newId()}`]: { name, keeper, stars: +f.get('stars'), traits: keeper ? [] : f.getAll('trait') } });
+      btn.disabled = false;
+      if (!ok) return note('Não salvou. Confira a internet e tente de novo.');
+      if (player) { dlg.close(); return toast('Jogador salvo.'); }
+      form.reset();
+      note(`${name} salvo. Pode adicionar o próximo.`, true);
+      dlg.scrollTop = 0;
+      form.elements.name.focus();
+    };
+    dlg.onclick = e => {
+      const b = e.target.closest('button[type=button]');
+      if (!b) return;
+      dlg.close();
+      if (b.value === 'delete') ask(`Excluir ${player.name}?`, 'Sai da lista de jogadores para todo mundo. Times já sorteados não mudam.', 'Excluir jogador', () => send({ [`elenco/${id}`]: null }, 'Jogador excluído.'));
+    };
+    dlg.showModal();
+    dlg.scrollTop = 0;
+  }
+
+  function teamsText() {
+    const d = lastDraw();
+    const out = ['⚽ *SORTEIO DOS TIMES* 🐱', `*Remela de Gato* | ${new Date(d.date).toLocaleDateString('pt-BR')}`, ''];
+    d.teams.forEach((t, i) => {
+      const missing = Sorteio.SIZE - t.length;
+      out.push(`${['🟢', '🔵', '🟠', '🟣', '⚪'][i % 5]} *Time ${i + 1}* (${Sorteio.stars(t)} ⭐)`, ...t.map(p => `• ${plain(p.name)}`));
+      if (missing) out.push(`_Faltam ${missing}, completa com quem perder_`);
+      out.push('');
+    });
+    if (d.keepers.length) out.push(`🧤 *${d.keepers.length > 1 ? 'Goleiros' : 'Goleiro'}:* ${d.keepers.map(plain).join(' e ')}`);
+    return out.join('\n').trim();
+  }
+
+  function openSection(name) {
+    section = name;
+    keep(SECTION_KEY, name);
+    render();
+    toTop();
   }
 
   /* ================= Telas ================= */
@@ -548,10 +712,12 @@
   }
 
   function renderTabs() {
+    $('#tabbar').innerHTML = SECTIONS.map(([id, label]) => `<button type="button" data-act="section" data-i="${id}" ${section === id ? 'aria-current="page"' : ''}><b>${label}</b></button>`).join('');
+    $('#dueltabs').hidden = section !== 'duelos';
     const old = $('.tabscroll');
     const left = old ? old.scrollLeft : 0;
     const short = { open: 'Em aberto', tie: 'Empate: 3º jurado', done: 'Finalizado' };
-    $('#tabbar').innerHTML = `<div class="tabscroll">${state.duels.map((d, i) => {
+    $('#dueltabs').innerHTML = `<div class="tabscroll">${state.duels.map((d, i) => {
       const st = evaluate(d).status;
       return `<button type="button" data-act="tab" data-i="${i}" ${state.tab === i ? 'aria-current="page"' : ''}><b>Duelo ${i + 1}</b><small class="st-${st}">${short[st]}</small></button>`;
     }).join('')}${canEdit() && state.duels.length < MAX_DUELS ? '<button type="button" class="add" data-act="add"><b>+ Novo Duelo</b></button>' : ''}</div>
@@ -567,7 +733,8 @@
   }
 
   function render() {
-    $('#view').innerHTML = state.tab !== 'resumo' ? duelView() : openPast === null ? summaryView() : pastView();
+    $('#view').innerHTML = section === 'sorteio' ? drawView() : section === 'jogadores' ? rosterView()
+      : state.tab !== 'resumo' ? duelView() : openPast === null ? summaryView() : pastView();
     renderTabs();
     renderStatus();
     save();
@@ -713,6 +880,29 @@
 
   /* ================= Eventos ================= */
   const actions = {
+    section: el => openSection(el.dataset.i),
+    'new-player': () => playerDialog(),
+    'edit-player': el => playerDialog(el.dataset.id),
+    present(el) {
+      const { id } = el.dataset;
+      if (!absent.delete(id)) absent.add(id);
+      keep(ABSENT_KEY, [...absent]);
+      render();
+    },
+    'present-all'() {
+      const ids = roster().map(p => p.id);
+      absent = new Set(ids.some(id => absent.has(id)) ? [] : ids);
+      keep(ABSENT_KEY, [...absent]);
+      render();
+    },
+    async draw() {
+      const here = roster().filter(p => !absent.has(p.id));
+      const teams = Sorteio.draw(here.filter(p => !p.keeper));
+      if (!teams) return;
+      const keepers = here.filter(p => p.keeper).map(p => p.name);
+      if (await send({ sorteio: { date: new Date().toISOString(), teams, keepers } }, 'Times sorteados!')) $('#teams').scrollIntoView({ behavior: smooth(), block: 'start' });
+    },
+    'copy-teams': () => copy(teamsText()),
     photo: photoMenu,
     tab: el => goTo(el.dataset.i === 'resumo' ? 'resumo' : +el.dataset.i),
     login: loginDialog,

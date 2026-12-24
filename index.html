@@ -4,15 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Duelo Remeliano — Remela de Gato</title>
-  <meta name="description" content="Avaliação dos duelos 1x1 do racha de society do Remela de Gato.">
+  <meta name="description" content="Sorteio de times e duelos 1x1 do racha de society do Remela de Gato.">
   <meta name="theme-color" content="#0c100e">
   <meta property="og:title" content="Duelo Remeliano — Remela de Gato">
-  <meta property="og:description" content="Dois jurados, um duelo 1x1. Deu empate? O 3º jurado decide.">
+  <meta property="og:description" content="Sorteio de times equilibrados e duelos 1x1 do racha.">
   <meta property="og:type" content="website">
   <link rel="icon" href="remela.jpg">
   <link rel="apple-touch-icon" href="remela.jpg">
   <link rel="preload" href="fonts/saira-condensed-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <header class="banner" id="banner">
@@ -28,16 +28,19 @@
   </header>
   <div class="status" id="status"></div>
 
+  <nav class="dueltabs" id="dueltabs" aria-label="Duelos" hidden></nav>
+
   <main id="view"></main>
 
-  <nav class="tabbar" id="tabbar" aria-label="Duelos"></nav>
+  <nav class="tabbar" id="tabbar" aria-label="Seções"></nav>
 
   <input type="file" id="photoInput" accept="image/*" hidden>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <dialog id="dialog"></dialog>
 
   <noscript>Este app precisa de JavaScript ativado.</noscript>
-  <script src="online.js?v=8"></script>
-  <script src="app.js?v=8"></script>
+  <script src="online.js?v=9"></script>
+  <script src="sorteio.js?v=9"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

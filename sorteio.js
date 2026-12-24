@@ -1,0 +1,91 @@
+/* Sorteio de times equilibrados. As estrelas mandam; qualidades e defeitos só desempatam. */
+const Sorteio = (() => {
+  'use strict';
+  const SIZE = 5;      // jogadores de linha por time (o goleiro é fixo e fica fora)
+  const ATTEMPTS = 60; // sorteios comparados a cada toque no botão
+
+  const TRAITS = [
+    { id: 'passe', label: 'Bom passe', good: true },
+    { id: 'finaliza', label: 'Finaliza bem', good: true },
+    { id: 'marca', label: 'Marca bem', good: true },
+    { id: 'rapido', label: 'Rápido', good: true },
+    { id: 'dribla', label: 'Dribla bem', good: true },
+    { id: 'folego', label: 'Tem fôlego', good: true },
+    { id: 'cansa', label: 'Cansa rápido', good: false },
+    { id: 'naovolta', label: 'Não volta pra marcar', good: false },
+    { id: 'fominha', label: 'Fominha', good: false },
+    { id: 'errapasse', label: 'Erra passe', good: false },
+    { id: 'perdegol', label: 'Perde gol', good: false },
+    { id: 'lento', label: 'Lento', good: false },
+  ];
+
+  const stars = team => team.reduce((t, p) => t + p.stars, 0);
+
+  function shuffle(list) {
+    const a = [...list];
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  // Desequilíbrio em estrelas: [entre os times completos, do time incompleto contra a média].
+  function starCost(teams) {
+    const full = teams.filter(t => t.length === SIZE).map(stars);
+    const mean = full.reduce((a, b) => a + b, 0) / full.length;
+    const rest = teams.find(t => t.length < SIZE);
+    return [
+      full.reduce((t, s) => t + (s - mean) ** 2, 0),
+      rest ? Math.abs(stars(rest) / rest.length - mean / SIZE) : 0,
+    ];
+  }
+
+  // Desempate: saldo de qualidades menos defeitos parecido, sem juntar a mesma característica num time só.
+  function traitCost(teams) {
+    const size = t => t.length / SIZE;
+    const net = teams.map(t => t.reduce((n, p) => n + p.traits.reduce((s, id) => s + (TRAITS.find(x => x.id === id).good ? 1 : -1), 0), 0));
+    const perSize = net.reduce((a, b) => a + b, 0) / teams.reduce((n, t) => n + size(t), 0);
+    const balance = net.reduce((t, n, i) => t + (n - perSize * size(teams[i])) ** 2, 0);
+    const repeated = TRAITS.reduce((sum, { id }) => sum + teams.reduce((t, team) => t + team.filter(p => p.traits.includes(id)).length ** 2, 0), 0);
+    return balance * 2 + repeated;
+  }
+
+  const EPS = 1e-9;
+  const less = (a, b) => a[0] < b[0] - EPS || (Math.abs(a[0] - b[0]) <= EPS && a[1] < b[1] - EPS);
+
+  // Troca jogadores entre times enquanto isso melhorar o equilíbrio de estrelas.
+  function improve(teams) {
+    let cost = starCost(teams);
+    for (let again = true; again;) {
+      again = false;
+      for (let a = 0; a < teams.length; a++) for (let b = a + 1; b < teams.length; b++) {
+        for (let i = 0; i < teams[a].length; i++) for (let j = 0; j < teams[b].length; j++) {
+          if (teams[a][i].stars === teams[b][j].stars) continue;
+          [teams[a][i], teams[b][j]] = [teams[b][j], teams[a][i]];
+          const next = starCost(teams);
+          if (less(next, cost)) { cost = next; again = true; }
+          else [teams[a][i], teams[b][j]] = [teams[b][j], teams[a][i]];
+        }
+      }
+    }
+    return cost;
+  }
+
+  // Devolve os times completos primeiro e, se sobrar gente, um time incompleto no fim.
+  function draw(players) {
+    if (players.length < SIZE * 2) return null;
+    let best = null;
+    for (let n = 0; n < ATTEMPTS; n++) {
+      const order = shuffle(players);
+      const teams = [];
+      while (order.length) teams.push(order.splice(0, SIZE));
+      const cost = improve(teams);
+      const tie = traitCost(teams);
+      if (!best || less(cost, best.cost) || (!less(best.cost, cost) && tie < best.tie - EPS)) best = { teams, cost, tie };
+    }
+    return best.teams.map(shuffle);
+  }
+
+  return { SIZE, TRAITS, draw, stars, starCost, traitCost };
+})();

@@ -2,6 +2,8 @@
   "rules": {
     ".read": true,
     "atual": { ".write": "auth != null && auth.token.email === 'jurado@remela.com'" },
-    "rachas": { ".write": "auth != null && auth.token.email === 'jurado@remela.com'" }
+    "rachas": { ".write": "auth != null && auth.token.email === 'jurado@remela.com'" },
+    "elenco": { ".write": "auth != null && auth.token.email === 'jurado@remela.com'" },
+    "sorteio": { ".write": "auth != null && auth.token.email === 'jurado@remela.com'" }
   }
 }
