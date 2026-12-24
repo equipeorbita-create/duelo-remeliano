@@ -1,4 +1,4 @@
-/* Sorteio de times equilibrados. As estrelas mandam; qualidades e defeitos só desempatam. */
+/* Sorteio de times equilibrados pela média de estrelas; qualidades e defeitos só desempatam. */
 const Sorteio = (() => {
   'use strict';
   const SIZE = 5;      // jogadores de linha por time (o goleiro é fixo e fica fora)
@@ -30,15 +30,14 @@ const Sorteio = (() => {
     return a;
   }
 
-  // Desequilíbrio em estrelas: [entre os times completos, do time incompleto contra a média].
+  const average = team => (team.length ? stars(team) / team.length : 0);
+
+  // Diferença entre as médias de estrelas: [entre os times completos, do time incompleto contra eles].
   function starCost(teams) {
-    const full = teams.filter(t => t.length === SIZE).map(stars);
+    const full = teams.filter(t => t.length === SIZE).map(average);
     const mean = full.reduce((a, b) => a + b, 0) / full.length;
     const rest = teams.find(t => t.length < SIZE);
-    return [
-      full.reduce((t, s) => t + (s - mean) ** 2, 0),
-      rest ? Math.abs(stars(rest) / rest.length - mean / SIZE) : 0,
-    ];
+    return [full.reduce((t, a) => t + (a - mean) ** 2, 0), rest ? Math.abs(average(rest) - mean) : 0];
   }
 
   // Desempate: saldo de qualidades menos defeitos parecido, sem juntar a mesma característica num time só.
@@ -54,7 +53,7 @@ const Sorteio = (() => {
   const EPS = 1e-9;
   const less = (a, b) => a[0] < b[0] - EPS || (Math.abs(a[0] - b[0]) <= EPS && a[1] < b[1] - EPS);
 
-  // Troca jogadores entre times enquanto isso melhorar o equilíbrio de estrelas.
+  // Troca jogadores entre times enquanto isso melhorar o equilíbrio das médias.
   function improve(teams) {
     let cost = starCost(teams);
     for (let again = true; again;) {
@@ -87,5 +86,5 @@ const Sorteio = (() => {
     return best.teams.map(shuffle);
   }
 
-  return { SIZE, TRAITS, draw, stars, starCost, traitCost };
+  return { SIZE, TRAITS, draw, average, starCost, traitCost };
 })();

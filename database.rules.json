@@ -1,9 +1,48 @@
 {
   "rules": {
-    ".read": true,
-    "atual": { ".write": "auth != null && auth.token.email === 'jurado@remela.com'" },
-    "rachas": { ".write": "auth != null && auth.token.email === 'jurado@remela.com'" },
-    "elenco": { ".write": "auth != null && auth.token.email === 'jurado@remela.com'" },
-    "sorteio": { ".write": "auth != null && auth.token.email === 'jurado@remela.com'" }
+    "publico": {
+      ".read": true,
+      ".write": "auth != null && auth.token.email === 'jurado@remela.com'",
+      "rachas": {
+        "$racha": {
+          "duels": {
+            "$duelo": {
+              "judges": {
+                "$jurado": {
+                  ".write": "auth != null && newData.exists() && root.child('publico/atual').val() === $racha && root.child('publico/rachas/' + $racha + '/duels/' + $duelo).exists() && root.child('codigos/' + root.child('acessos/' + auth.uid + '/' + $duelo + '_' + $jurado).val() + '/slot').val() === $duelo + '_' + $jurado"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "privado": {
+      ".read": "auth != null && auth.token.email === 'jurado@remela.com'",
+      ".write": "auth != null && auth.token.email === 'jurado@remela.com'"
+    },
+    "codigos": {
+      ".read": "auth != null && auth.token.email === 'jurado@remela.com'",
+      ".write": "auth != null && auth.token.email === 'jurado@remela.com'",
+      "$codigo": {
+        ".read": true
+      }
+    },
+    "acessos": {
+      "$uid": {
+        "$slot": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9]{6}$/) && root.child('codigos/' + newData.val() + '/slot').val() === $slot"
+        }
+      }
+    },
+    "atual": {
+      ".read": "auth != null && auth.token.email === 'jurado@remela.com'",
+      ".write": "auth != null && auth.token.email === 'jurado@remela.com'"
+    },
+    "rachas": {
+      ".read": "auth != null && auth.token.email === 'jurado@remela.com'",
+      ".write": "auth != null && auth.token.email === 'jurado@remela.com'"
+    }
   }
 }

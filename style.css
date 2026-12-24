@@ -169,34 +169,10 @@ main > section { margin-top: 28px; }
   margin-top: 8px !important;
 }
 .side { min-width: 0; text-align: center; }
-.side input, .side select {
-  width: 100%;
-  min-height: 46px;
-  border: 0;
-  border-bottom: 2px solid var(--c);
-  border-radius: 8px 8px 0 0;
-  background: var(--surface);
-  text-align: center;
-}
-.side input { padding: 0 6px; font: 800 23px var(--display); text-overflow: ellipsis; }
-.side select {
-  margin-top: 6px;
-  min-height: 44px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 8px;
-  color: var(--muted);
-  text-align-last: center;
-  font-size: 16px;
-  letter-spacing: -.02em;
-  appearance: none;
-}
-/* jogadores salvos: texto travado, sem cara de campo */
 .who, .pos { display: flex; align-items: center; justify-content: center; }
 .who { min-height: 46px; border-bottom: 2px solid var(--c); font: 800 23px/1.05 var(--display); overflow-wrap: anywhere; }
 .pos { min-height: 44px; margin-top: 6px; color: var(--muted); }
 .side.winner .who { border-color: var(--gold); }
-.players-btn { grid-column: 1 / -1; }
 .grade {
   display: block;
   margin-top: 8px;
@@ -205,7 +181,6 @@ main > section { margin-top: 28px; }
   font-variant-numeric: tabular-nums;
 }
 .side.winner .grade { color: var(--gold); }
-.side.winner input { border-color: var(--gold); }
 .side .hint { font-size: 13px; }
 .vs { align-self: center; text-align: center; }
 .vs b { display: block; font: 800 30px/1 var(--display); }
@@ -220,6 +195,18 @@ main > section { margin-top: 28px; }
 .result.win { background: #2d260f; border: 2px solid var(--gold); text-align: center; }
 .result.win h2 { color: var(--gold); font-size: 34px; overflow-wrap: anywhere; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 7px #ff8a4c40; } }
+
+/* ---------- Convites e formulário do duelo ---------- */
+.invites ul { padding: 0; list-style: none; }
+.invites li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 68px; border-bottom: 1px solid var(--line); }
+.invites li div { min-width: 0; }
+.invites li b { display: block; font: 600 20px/1.2 var(--display); overflow-wrap: anywhere; }
+.invites .btn { width: auto; min-height: 46px; flex: none; padding: 6px 14px; font-size: 15px; }
+.duel-form fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+.duel-form legend { margin-bottom: 4px; color: var(--c); font-weight: 600; font-size: 14px; }
+.duel-form fieldset input, .duel-form select { width: 100%; min-width: 0; min-height: 48px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.duel-form .hint { margin: 14px 0; }
+.code { text-align: center; text-transform: uppercase; letter-spacing: 6px; font: 800 28px var(--display) !important; }
 
 /* ---------- Radar ---------- */
 .radar svg { display: block; width: 100%; max-width: 420px; margin: 4px auto 0; }
