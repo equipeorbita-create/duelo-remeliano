@@ -2,6 +2,8 @@
 const Sorteio = (() => {
   'use strict';
   const SIZE = 5;      // jogadores de linha por time (o goleiro é fixo e fica fora)
+  const BOND_CHANCE = .6; // em quantos sorteios a marca "Remela de Gato" pesa no desempate
+  const BOND_WEIGHT = 5;  // força dela por dupla que fica junta
   const ATTEMPTS = 60; // sorteios comparados a cada toque no botão
 
   const TRAITS = [
@@ -17,8 +19,10 @@ const Sorteio = (() => {
     { id: 'errapasse', label: 'Erra passe', good: false },
     { id: 'perdegol', label: 'Perde gol', good: false },
     { id: 'lento', label: 'Lento', good: false },
+    { id: 'remela', label: 'Remela de Gato', bond: true }, // não é qualidade nem defeito: puxa para o mesmo time
   ];
 
+  const VALUE = Object.fromEntries(TRAITS.map(t => [t.id, t.bond ? 0 : t.good ? 1 : -1]));
   const stars = team => team.reduce((t, p) => t + p.stars, 0);
 
   function shuffle(list) {
@@ -43,12 +47,18 @@ const Sorteio = (() => {
   // Desempate: saldo de qualidades menos defeitos parecido, sem juntar a mesma característica num time só.
   function traitCost(teams) {
     const size = t => t.length / SIZE;
-    const net = teams.map(t => t.reduce((n, p) => n + p.traits.reduce((s, id) => s + (TRAITS.find(x => x.id === id).good ? 1 : -1), 0), 0));
+    const net = teams.map(t => t.reduce((n, p) => n + p.traits.reduce((s, id) => s + VALUE[id], 0), 0));
     const perSize = net.reduce((a, b) => a + b, 0) / teams.reduce((n, t) => n + size(t), 0);
     const balance = net.reduce((t, n, i) => t + (n - perSize * size(teams[i])) ** 2, 0);
-    const repeated = TRAITS.reduce((sum, { id }) => sum + teams.reduce((t, team) => t + team.filter(p => p.traits.includes(id)).length ** 2, 0), 0);
+    const repeated = TRAITS.filter(t => !t.bond).reduce((sum, { id }) => sum + teams.reduce((t, team) => t + team.filter(p => p.traits.includes(id)).length ** 2, 0), 0);
     return balance * 2 + repeated;
   }
+
+  // Quantas duplas "Remela de Gato" caíram no mesmo time.
+  const bonds = teams => teams.reduce((t, team) => {
+    const n = team.filter(p => p.traits.includes('remela')).length;
+    return t + (n * (n - 1)) / 2;
+  }, 0);
 
   const EPS = 1e-9;
   const less = (a, b) => a[0] < b[0] - EPS || (Math.abs(a[0] - b[0]) <= EPS && a[1] < b[1] - EPS);
@@ -75,12 +85,13 @@ const Sorteio = (() => {
   function draw(players) {
     if (players.length < SIZE * 2) return null;
     let best = null;
+    const pull = Math.random() < BOND_CHANCE ? BOND_WEIGHT : 0; // é chance, não certeza
     for (let n = 0; n < ATTEMPTS; n++) {
       const order = shuffle(players);
       const teams = [];
       while (order.length) teams.push(order.splice(0, SIZE));
       const cost = improve(teams);
-      const tie = traitCost(teams);
+      const tie = traitCost(teams) - pull * bonds(teams);
       if (!best || less(cost, best.cost) || (!less(best.cost, cost) && tie < best.tie - EPS)) best = { teams, cost, tie };
     }
     return best.teams.map(shuffle);
@@ -93,5 +104,5 @@ const Sorteio = (() => {
     return Array.from({ length: SIZE }, (_, k) => full.map(t => t[k])).flat();
   }
 
-  return { SIZE, TRAITS, draw, relay, average, starCost, traitCost };
+  return { SIZE, TRAITS, draw, relay, average, starCost, traitCost, bonds };
 })();

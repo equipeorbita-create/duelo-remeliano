@@ -587,7 +587,7 @@
   function traitsHtml(p) {
     const group = good => Sorteio.TRAITS.filter(t => t.good === good && p.traits.includes(t.id)).map(t => t.label).join(', ');
     const [good, bad] = [group(true), group(false)];
-    return `${good ? `<span class="good">+ ${good}</span>` : ''}${bad ? `<span class="bad">− ${bad}</span>` : ''}`;
+    return `${good ? `<span class="good">+ ${good}</span>` : ''}${bad ? `<span class="bad">− ${bad}</span>` : ''}${p.traits.includes('remela') ? '<span class="bond">🐱 Remela de Gato</span>' : ''}`;
   }
 
   function teamCard({ average, players }, i, moving) {
@@ -657,7 +657,7 @@
         ${keepers.length ? `<h3 class="sub">Goleiros fixos</h3><p class="hint">Ficam no gol e não entram no sorteio.</p><div class="chips">${chips(keepers)}</div>` : ''}
         <p class="count-line">${drawStatus(line)}</p>
         <button class="btn primary" type="button" data-act="draw" ${ok ? '' : 'disabled'}>${draw ? 'Sortear de novo' : 'Sortear times'}</button>
-        <details><summary>Como o sorteio funciona?</summary><p>O app mistura todo mundo e busca a divisão em que a média de estrelas dos times fica mais parecida. Qualidades e defeitos valem bem menos: só entram para desempatar divisões com a mesma média.</p></details>
+        <details><summary>Como o sorteio funciona?</summary><p>O app mistura todo mundo e busca a divisão em que a média de estrelas dos times fica mais parecida. Qualidades e defeitos valem bem menos: só entram para desempatar divisões com a mesma média. Quem tem a marca Remela de Gato ganha uma chance maior de cair no mesmo time, sem garantia e sem desequilibrar as estrelas.</p></details>
       </section>`;
   }
 
@@ -680,8 +680,8 @@
     const dlg = $('#dialog');
     const player = id ? roster().find(p => p.id === id) : null;
     if (id && !player) return;
-    const traits = good => Sorteio.TRAITS.filter(t => t.good === good).map(t =>
-      `<label class="chip ${good ? 'good' : 'bad'}"><input type="checkbox" name="trait" value="${t.id}" ${player?.traits.includes(t.id) ? 'checked' : ''}><span>${t.label}</span></label>`).join('');
+    const traits = kind => Sorteio.TRAITS.filter(t => (kind === 'bond' ? t.bond : t.good === kind)).map(t =>
+      `<label class="chip ${kind === false ? 'bad' : 'good'}"><input type="checkbox" name="trait" value="${t.id}" ${player?.traits.includes(t.id) ? 'checked' : ''}><span>${t.label}</span></label>`).join('');
     dlg.innerHTML = `<form class="player-form"><h2>${player ? 'Editar jogador' : 'Novo jogador'}</h2>
       <p class="error" role="status"></p>
       <label class="field"><span>Nome</span><input name="name" value="${esc(player?.name || '')}" maxlength="18" autocomplete="off" required></label>
@@ -693,7 +693,9 @@
     `<input type="radio" name="stars" id="st${n}" value="${n}" ${(player?.stars || 3) === n ? 'checked' : ''}><label for="st${n}" aria-label="${n} ${n > 1 ? 'estrelas' : 'estrela'}">★</label>`).join('')}</div></fieldset>
         <fieldset><legend>Qualidades</legend><div class="chips">${traits(true)}</div></fieldset>
         <fieldset><legend>Defeitos</legend><div class="chips">${traits(false)}</div></fieldset>
-        <p class="hint">Qualidades e defeitos só desempatam o sorteio. Só você vê estas informações.</p></div>
+        <fieldset><legend>Critério especial</legend><div class="chips">${traits('bond')}</div>
+          <p class="hint">Quem tem essa marca tem mais chance de cair junto, mas não é garantido.</p></fieldset>
+        <p class="hint">Tudo isso só desempata o sorteio, as estrelas vêm primeiro. Só você vê estas informações.</p></div>
       <div class="actions"><button class="btn primary" type="submit">Salvar</button>
         ${player ? '<button class="btn quiet" type="button" value="delete">Excluir jogador</button>' : ''}
         <button class="btn quiet" type="button" value="close">${player ? 'Cancelar' : 'Fechar'}</button></div></form>`;

@@ -381,7 +381,8 @@ summary { min-height: 44px; padding: 11px 0; cursor: pointer; }
 
 .stars { flex: none; color: var(--gold); font-size: 16px; letter-spacing: 1px; white-space: nowrap; }
 .stars i { color: var(--line); font-style: normal; }
-.good, .bad { display: block; }
+.good, .bad, .bond { display: block; }
+.bond { color: var(--text); }
 .good { color: var(--green); }
 .bad { color: var(--alert); }
 
